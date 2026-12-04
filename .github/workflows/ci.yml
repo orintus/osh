@@ -13,8 +13,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.1
           components: clippy,rustfmt
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
