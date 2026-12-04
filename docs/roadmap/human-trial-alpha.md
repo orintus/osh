@@ -1,6 +1,6 @@
 # Milestone: 0.2.0-alpha.1 — Human Trial Alpha
 
-- 状态：已达到（2026-12-04），可以开始真人试用
+- 状态：门禁验证中；先完成可重放验收和剩余 Alpha 缺口，暂不开始真人试用
 - 目标平台：macOS 真人试用；Linux 必须通过同一套构建与测试
 
 ## 1. 试用目标
@@ -116,8 +116,15 @@ MCP、OS 沙箱还是更多 Bash 兼容，而不是预先猜测。
 
 ## 8. 验收证据
 
-- macOS arm64：release doctor 通过，10 轮完整验收通过，100 命令压力测试通过。
-- Linux arm64 Debian 13（Lima build-dev）：workspace tests 通过，Clippy
-  `-D warnings` 通过，Rustfmt check 通过，release build 和 doctor 通过。
-- 平台依赖真实控制终端的嵌套 PTY 自动化用例在 CI 中跳过；macOS one-shot PTY
-  用例通过，Linux doctor 的 PTY spawn 检查通过。
+- macOS arm64（2026-12-04）：`scripts/acceptance.sh` 通过质量门禁、10 次
+  干净安装、6 个验收场景 × 10 轮和每轮 100 次混合命令资源检查。
+- 资源检查通过：连续 100 次混合请求后无子进程残留，文件描述符保持稳定；
+  本机 10 轮 RSS 在短驻会话内部稳定，无持续增长。
+- PTY 验收覆盖 REPL Ctrl-C 取消、取消后会话恢复、分页器正常退出及 PTY
+  进程组无残留。
+- Linux arm64 Debian 13.7（Lima `build-dev`，2026-12-04）：使用同一
+  `scripts/acceptance.sh` 通过 Rustfmt、Clippy、workspace tests、release
+  build、10 次干净安装、6 个验收场景 × 10 轮和每轮 100 次混合命令资源检查。
+- Linux 资源检查通过：文件描述符每轮保持 `9 → 9`，短驻会话 RSS 约稳定在
+  5.5 MiB，无子进程残留。验证过程中发现并修复了 Linux PTY 结束后因父进程
+  持有 slave fd 而挂起的问题；REPL 与 `--tty` 测试已恢复为常驻测试。

@@ -3,7 +3,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
@@ -33,7 +33,6 @@ fn reports_detailed_build_and_doctor_information() {
 }
 
 #[test]
-#[ignore = "nested PTY test harness loses foreground process group after line editing"]
 fn repl_accepts_commands_and_exits() {
     let (success, output) = run_in_pty(&[], Some("printf repl-ok\rexit\r"));
 
@@ -42,10 +41,6 @@ fn repl_accepts_commands_and_exits() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "linux",
-    ignore = "nested PTY fixture does not provide a stable controlling terminal on Linux CI"
-)]
 fn tty_mode_runs_an_external_command() {
     let (success, output) = run_in_pty(&["--tty", "-c", "printf tty-ok"], None);
 
@@ -787,11 +782,16 @@ fn run_in_pty(arguments: &[&str], input: Option<&str>) -> (bool, String) {
         .slave
         .spawn_command(command)
         .expect("spawn oshell in PTY");
+    drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().expect("PTY reader");
     let mut writer = pair.master.take_writer().expect("PTY writer");
     if let Some(input) = input {
-        writer.write_all(input.as_bytes()).expect("write PTY input");
-        writer.flush().expect("flush PTY input");
+        std::thread::sleep(Duration::from_millis(300));
+        for line in input.as_bytes().split_inclusive(|byte| *byte == b'\r') {
+            writer.write_all(line).expect("write PTY input");
+            writer.flush().expect("flush PTY input");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
     let output_thread = std::thread::spawn(move || {
         let mut output = Vec::new();

@@ -335,6 +335,7 @@ fn run_pty(spec: ProcessSpec) -> Result<ProcessOutput, ProcessRunError> {
         .slave
         .spawn_command(command)
         .map_err(|error| ProcessRunError::Spawn(error.to_string()))?;
+    drop(pair.slave);
     let mut reader = pair
         .master
         .try_clone_reader()

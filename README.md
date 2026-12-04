@@ -1,0 +1,224 @@
+# Oshell
+
+Oshell is an AI-native shell engine for agents, automation, and human
+debugging. It combines schema-bound structured operations with a Rust-native
+POSIX frontend, lowering both into one execution engine without invoking
+`sh` or `bash` at runtime.
+
+> **Status: early alpha (`0.2.0-alpha.1`).** Oshell is not yet a complete Bash
+> replacement or a production-ready operating-system sandbox. Interfaces may
+> change while the execution model and compatibility suite are being stabilized.
+
+## Why Oshell
+
+Traditional shells expose a text interface optimized for people, not language
+models. Oshell is designed to reduce quoting failures, context-heavy output,
+interactive deadlocks, and loss of session state while retaining a familiar
+non-interactive shell workflow.
+
+Its design priorities are:
+
+1. Correctness, determinism, and resource cleanup.
+2. Efficient and reliable AI execution.
+3. Bash-compatible non-interactive capability coverage.
+4. Human-readable rendering.
+
+## Architecture
+
+Oshell uses two frontends and one execution path:
+
+```text
+POSIX source  -> Rust lexer/parser/lowering --+
+                                             +--> Execution IR -> Engine
+Structured request -> schema validation -----+
+                                                   |
+                                     Runtime and native primitives
+```
+
+- External programs are resolved and spawned directly as executable plus argv.
+- Structured requests do not pass through the POSIX parser.
+- CLI, REPL, and stdio serving share the same session, policy, and result
+  contracts.
+- Structured results are authoritative; terminal output is a rendering layer.
+
+See [the architecture overview](docs/architecture/dual-mode-shell-engine.md)
+and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
+
+## Current capabilities
+
+- Persistent sessions with `cwd`, environment, exit status, and output artifacts.
+- Direct command execution, pipelines, redirection, heredocs, and basic
+  `if`, `for`, and `while` control flow.
+- Quoting, empty arguments, environment expansion, command substitution, and
+  basic globbing.
+- Structured `fs.read`, `code.search`, `fs.patch`, output artifact reads, and
+  explicit transaction rollback.
+- Managed workspace boundaries and read/write/execute capabilities.
+- Explicit PTY execution for pagers, editors, and terminal programs.
+- Newline-delimited JSON serving through `oshell serve --stdio`.
+- Bounded stdout/stderr capture with truncation metadata and full artifacts.
+
+The exact compatibility status is tracked in the
+[Bash capability matrix](docs/compatibility/bash-capability-matrix.md).
+
+## Requirements
+
+- macOS or Linux
+- Rust `1.100.1` or a compatible pinned toolchain
+
+The repository includes `rust-toolchain.toml`, so `rustup` can select the
+required toolchain automatically.
+
+## Quick start
+
+Clone the repository:
+
+```sh
+git clone https://github.com/orintus/oshell.git
+cd oshell
+```
+
+Build and inspect the binary:
+
+```sh
+cargo build -p oshell-cli --bin oshell
+target/debug/oshell --version
+target/debug/oshell doctor
+```
+
+Run a one-shot command:
+
+```sh
+target/debug/oshell -c 'printf "hello\n"'
+```
+
+Return the versioned structured result:
+
+```sh
+target/debug/oshell --json -c 'printf "hello\n"'
+```
+
+Start the REPL:
+
+```sh
+target/debug/oshell
+```
+
+Run an interactive terminal program:
+
+```sh
+target/debug/oshell --tty -c 'less README.md'
+```
+
+Install to `~/.local/bin`:
+
+```sh
+./scripts/install-local.sh
+~/.local/bin/oshell doctor
+```
+
+Oshell does not edit shell startup files. Add `~/.local/bin` to `PATH` yourself
+if it is not already present.
+
+## Structured requests
+
+Structured requests can be sent to the long-lived stdio server. Each request
+and response is one JSON object on its own line.
+
+```sh
+printf '%s\n' \
+  '{"id":"read","request":{"mode":"structured","operation":{"op":"fs_read","path":"Cargo.toml","max_lines":20}}}' \
+  | target/debug/oshell serve --stdio
+```
+
+Typed operations currently include:
+
+- `fs_read`
+- `code_search`
+- `fs_patch`
+- `output_read`
+- `output_tail`
+- `cd`, `pwd`, `export`, `unset`
+- `tx.begin`, `tx.commit`, `tx.rollback`
+
+## Security model
+
+`local` mode retains the current user's operating-system permissions and is
+intended for direct local use. `managed` mode requires an explicit workspace
+root and capabilities:
+
+```sh
+target/debug/oshell \
+  --managed \
+  --workspace-root . \
+  --allow-read \
+  --allow-exec \
+  --json \
+  -c 'pwd'
+```
+
+**The managed `ExecuteCommand` capability is a cooperative policy boundary,
+not an OS sandbox.** An authorized external process keeps the caller's
+operating-system permissions. Do not use Oshell as root or for irreversible
+system administration.
+
+Native file writes use same-directory atomic replacement. Transactions
+automatically cover transaction-aware native writes such as `fs.patch`;
+arbitrary side effects from external programs are not automatically rollbackable.
+
+## Current limitations
+
+- Windows is not supported.
+- Oshell is not a complete POSIX or Bash implementation.
+- Functions, arrays, aliases, job control, and startup scripts are not supported.
+- Generic file-descriptor duplication beyond `2>&1` is not supported.
+- Heredocs are literal; variable expansion and `<<-` are not supported.
+- MCP, a desktop UI, package signing, and automatic updates are outside this Alpha.
+- Managed execution does not provide an operating-system filesystem or network
+  sandbox.
+
+Unsupported syntax returns an explicit structured error rather than silently
+falling back to `sh` or `bash`.
+
+## Development
+
+Run the quality gates from the repository root:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release -p oshell-cli --bin oshell
+```
+
+Run the complete re-playable Alpha acceptance gate:
+
+```sh
+./scripts/acceptance.sh
+```
+
+The gate builds a release binary, performs clean local installs, runs the six
+acceptance scenarios ten times, and executes the 100-request mixed-command
+resource check. Use `OSHELL_ACCEPTANCE_KEEP=1` to retain temporary install
+artifacts. Run only the resource stress test with:
+
+```sh
+./scripts/stress.sh
+```
+
+The GitHub Actions workflow uses `workflow_dispatch` and is run manually to
+avoid consuming limited macOS runner capacity during routine development.
+
+## Documentation
+
+- [Project context](PROJECT_CONTEXT.md)
+- [Architecture](docs/architecture/dual-mode-shell-engine.md)
+- [AI-first decision order](docs/adr/0002-ai-first-decision-order.md)
+- [Roadmap](docs/roadmap/human-trial-alpha.md)
+- [Human trial guide](docs/trial/human-trial-guide.md)
+- [Known limitations](docs/trial/known-limitations.md)
+- [Bash compatibility](docs/compatibility/bash-capability-matrix.md)
+
+## License
+
+Oshell is licensed under the [MIT License](LICENSE).
