@@ -1,0 +1,47 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+__MACOSX/
+__pycache__/
+.ruff_cache/
+
+# Editors and local tooling
+.idea/
+.vscode/
+.zed/
+*.swp
+*.swo
+*~
+
+# Rust / Cargo
+target/
+debug/
+.cargo/
+**/*.rs.bk
+*.pdb
+**/mutants.out*/
+rustc-ice-*.txt
+
+# Logs and local runtime state
+logs/
+*.log
+*.pid
+*.seed
+*.pid.lock
+pids/
+.env
+.env.*
+!.env.example
+
+# Project build and acceptance output
+/artifacts/
+/evidence/
+/state/
+/samples/output/
+/.orbit/
+
+# Local proprietary models
+/samples/input/ActiveSus_R2022a/

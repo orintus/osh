@@ -1,0 +1,18 @@
+[package]
+name = "oshell-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description.workspace = true
+
+[dependencies]
+oshell-protocol.workspace = true
+oshell-parser.workspace = true
+serde_json.workspace = true
+glob.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

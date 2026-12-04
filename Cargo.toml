@@ -1,0 +1,58 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/oshell-protocol",
+    "crates/oshell-parser",
+    "crates/oshell-engine",
+    "crates/oshell-primitives",
+    "crates/oshell-runtime",
+    "crates/oshell-cli",
+]
+
+[workspace.package]
+version = "0.2.0-alpha.1"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+authors = ["Orintus.ai <contact@orintus.ai>"]
+description = "An AI-native universal shell engine built for LLMs"
+
+[workspace.dependencies]
+# 内部模块引用
+oshell-protocol = { path = "crates/oshell-protocol" }
+oshell-parser = { path = "crates/oshell-parser" }
+oshell-engine = { path = "crates/oshell-engine" }
+oshell-primitives = { path = "crates/oshell-primitives" }
+oshell-runtime = { path = "crates/oshell-runtime" }
+
+# 核心异步与系统底层库
+tokio = { version = "1", features = ["full"] }
+nix = { version = "0.29", features = ["process", "signal", "fs", "term"] }
+os_pipe = "1"
+portable-pty = "0.9"
+rustyline = "19"
+crossterm = "0.29"
+
+# 命令行与序列化
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ignore = "0.4"
+globset = "0.4"
+glob = "0.3"
+regex = "1"
+sha2 = "0.10"
+
+# 错误处理
+thiserror = "2"
+
+[profile.dev]
+opt-level = 1
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "warn"

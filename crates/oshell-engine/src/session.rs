@@ -1,0 +1,415 @@
+use std::process;
+use std::{
+    collections::BTreeMap,
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use thiserror::Error;
+
+use oshell_protocol::{Capability, SecurityProfile, SessionPolicy};
+
+static ROLLBACK_COUNTER: AtomicU64 = AtomicU64::new(0);
+static ARTIFACT_SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    id: String,
+    cwd: PathBuf,
+    environment: BTreeMap<String, String>,
+    policy: SessionPolicy,
+    transaction: Option<BTreeMap<PathBuf, FileSnapshot>>,
+    max_loop_iterations: usize,
+    last_exit_code: u8,
+    artifact_dir: PathBuf,
+}
+
+impl Session {
+    pub fn new(id: impl Into<String>, cwd: impl AsRef<Path>) -> Result<Self, SessionError> {
+        let cwd = cwd.as_ref();
+        if !cwd.is_dir() {
+            return Err(SessionError::InvalidCwd(cwd.to_path_buf()));
+        }
+        let cwd = cwd
+            .canonicalize()
+            .map_err(|_| SessionError::InvalidCwd(cwd.to_path_buf()))?;
+        let artifact_dir = create_artifact_dir();
+        Ok(Self {
+            id: id.into(),
+            cwd: cwd.to_path_buf(),
+            environment: BTreeMap::new(),
+            policy: SessionPolicy::local(),
+            transaction: None,
+            max_loop_iterations: 10_000,
+            last_exit_code: 0,
+            artifact_dir,
+        })
+    }
+
+    pub fn with_policy(
+        id: impl Into<String>,
+        cwd: impl AsRef<Path>,
+        policy: SessionPolicy,
+    ) -> Result<Self, SessionError> {
+        let mut session = Self::new(id, cwd)?;
+        if let Some(root) = policy.workspace_root() {
+            let root = root
+                .canonicalize()
+                .map_err(|_| SessionError::InvalidWorkspaceRoot(root.to_path_buf()))?;
+            if !root.is_dir() {
+                return Err(SessionError::InvalidWorkspaceRoot(root));
+            }
+            if !session.cwd.starts_with(&root) {
+                return Err(SessionError::OutsideWorkspace(session.cwd.clone()));
+            }
+            session.policy = SessionPolicy::managed(
+                root,
+                [
+                    Capability::ReadWorkspace,
+                    Capability::WriteWorkspace,
+                    Capability::ExecuteCommand,
+                ]
+                .into_iter()
+                .filter(|capability| policy.allows(*capability)),
+            );
+        } else {
+            session.policy = policy;
+        }
+        Ok(session)
+    }
+
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    #[must_use]
+    pub fn cwd(&self) -> &Path {
+        &self.cwd
+    }
+
+    #[must_use]
+    pub fn environment(&self) -> &BTreeMap<String, String> {
+        &self.environment
+    }
+
+    #[must_use]
+    pub fn policy(&self) -> &SessionPolicy {
+        &self.policy
+    }
+
+    pub fn set_cwd(&mut self, cwd: impl Into<PathBuf>) -> Result<(), SessionError> {
+        let cwd = cwd.into();
+        if !cwd.is_dir() {
+            return Err(SessionError::InvalidCwd(cwd));
+        }
+        let cwd = cwd
+            .canonicalize()
+            .map_err(|_| SessionError::InvalidCwd(cwd))?;
+        self.ensure_inside_workspace(&cwd)?;
+        self.cwd = cwd;
+        Ok(())
+    }
+
+    pub fn change_directory(&mut self, path: impl AsRef<Path>) -> Result<(), SessionError> {
+        let requested = path.as_ref();
+        let candidate = if requested.is_absolute() {
+            requested.to_path_buf()
+        } else {
+            self.cwd.join(requested)
+        };
+        if !candidate.is_dir() {
+            return Err(SessionError::InvalidCwd(candidate));
+        }
+        let candidate = candidate
+            .canonicalize()
+            .map_err(|_| SessionError::InvalidCwd(candidate))?;
+        self.ensure_inside_workspace(&candidate)?;
+        self.cwd = candidate;
+        Ok(())
+    }
+
+    pub fn set_environment(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        self.environment.insert(key.into(), value.into());
+    }
+
+    pub fn unset_environment(&mut self, key: &str) {
+        self.environment.remove(key);
+    }
+
+    pub fn begin_transaction(&mut self) -> Result<(), SessionError> {
+        if self.transaction.is_some() {
+            return Err(SessionError::TransactionAlreadyActive);
+        }
+        self.transaction = Some(BTreeMap::new());
+        Ok(())
+    }
+
+    pub fn snapshot_before_write(&mut self, path: &Path) -> Result<(), SessionError> {
+        let path = self.check_write_path(path)?;
+        let Some(transaction) = &mut self.transaction else {
+            return Ok(());
+        };
+        if transaction.contains_key(&path) {
+            return Ok(());
+        }
+        let metadata = fs::metadata(&path).map_err(|error| {
+            SessionError::TransactionIo(format!("failed to inspect `{}`: {error}", path.display()))
+        })?;
+        let bytes = fs::read(&path).map_err(|error| {
+            SessionError::TransactionIo(format!("failed to snapshot `{}`: {error}", path.display()))
+        })?;
+        transaction.insert(
+            path,
+            FileSnapshot {
+                bytes,
+                #[cfg(unix)]
+                mode: {
+                    use std::os::unix::fs::PermissionsExt;
+                    metadata.permissions().mode()
+                },
+            },
+        );
+        Ok(())
+    }
+
+    pub fn commit_transaction(&mut self) -> Result<usize, SessionError> {
+        let transaction = self
+            .transaction
+            .take()
+            .ok_or(SessionError::TransactionNotActive)?;
+        Ok(transaction.len())
+    }
+
+    pub fn rollback_transaction(&mut self) -> Result<usize, SessionError> {
+        let transaction = self
+            .transaction
+            .as_ref()
+            .ok_or(SessionError::TransactionNotActive)?
+            .clone();
+        for (path, snapshot) in &transaction {
+            restore_snapshot(path, snapshot)?;
+        }
+        self.transaction = None;
+        Ok(transaction.len())
+    }
+
+    #[must_use]
+    pub fn transaction_active(&self) -> bool {
+        self.transaction.is_some()
+    }
+
+    #[must_use]
+    pub fn max_loop_iterations(&self) -> usize {
+        self.max_loop_iterations
+    }
+
+    pub fn set_max_loop_iterations(&mut self, value: usize) {
+        self.max_loop_iterations = value.max(1);
+    }
+
+    #[must_use]
+    pub fn last_exit_code(&self) -> u8 {
+        self.last_exit_code
+    }
+
+    pub fn set_last_exit_code(&mut self, value: u8) {
+        self.last_exit_code = value;
+    }
+
+    #[must_use]
+    pub fn artifact_dir(&self) -> &Path {
+        &self.artifact_dir
+    }
+
+    pub fn require(&self, capability: Capability) -> Result<(), SessionError> {
+        if self.policy.allows(capability) {
+            Ok(())
+        } else {
+            Err(SessionError::CapabilityDenied(capability))
+        }
+    }
+
+    pub fn check_read_path(&self, path: &Path) -> Result<PathBuf, SessionError> {
+        let candidate = self.resolve_candidate(path);
+        if self.policy.profile() == SecurityProfile::Local {
+            return Ok(candidate);
+        }
+        let resolved = self
+            .resolve_candidate(path)
+            .canonicalize()
+            .map_err(|_| SessionError::PathOutsideWorkspace(path.to_path_buf()))?;
+        self.ensure_inside_workspace(&resolved)?;
+        Ok(resolved)
+    }
+
+    pub fn check_write_path(&self, path: &Path) -> Result<PathBuf, SessionError> {
+        let candidate = self.resolve_candidate(path);
+        if self.policy.profile() == SecurityProfile::Local {
+            return Ok(candidate);
+        }
+        let resolved = if candidate.exists() {
+            candidate
+                .canonicalize()
+                .map_err(|_| SessionError::PathOutsideWorkspace(path.to_path_buf()))?
+        } else {
+            let parent = candidate
+                .parent()
+                .ok_or_else(|| SessionError::PathOutsideWorkspace(path.to_path_buf()))?;
+            let parent = parent
+                .canonicalize()
+                .map_err(|_| SessionError::PathOutsideWorkspace(path.to_path_buf()))?;
+            parent.join(
+                candidate
+                    .file_name()
+                    .ok_or_else(|| SessionError::PathOutsideWorkspace(path.to_path_buf()))?,
+            )
+        };
+        self.ensure_inside_workspace(&resolved)?;
+        Ok(resolved)
+    }
+
+    fn resolve_candidate(&self, path: &Path) -> PathBuf {
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.cwd.join(path)
+        }
+    }
+
+    fn ensure_inside_workspace(&self, path: &Path) -> Result<(), SessionError> {
+        if self.policy.profile() == SecurityProfile::Managed
+            && self
+                .policy
+                .workspace_root()
+                .is_some_and(|root| !path.starts_with(root))
+        {
+            return Err(SessionError::PathOutsideWorkspace(path.to_path_buf()));
+        }
+        Ok(())
+    }
+}
+
+fn create_artifact_dir() -> PathBuf {
+    let base = if cfg!(target_os = "macos") {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|home| home.join("Library/Caches/oshell/outputs"))
+    } else {
+        std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+            .map(|path| path.join("oshell/outputs"))
+    }
+    .unwrap_or_else(|| std::env::temp_dir().join("oshell-outputs"));
+    cleanup_expired_artifacts(&base);
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let sequence = ARTIFACT_SESSION_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let process_id = process::id();
+    let directory = base.join(format!("session-{process_id}-{nonce}-{sequence}"));
+    if fs::create_dir_all(&directory).is_ok() {
+        return directory;
+    }
+    let fallback = std::env::temp_dir().join(format!(
+        "oshell-outputs-session-{process_id}-{nonce}-{sequence}"
+    ));
+    let _ = fs::create_dir_all(&fallback);
+    fallback
+}
+
+fn cleanup_expired_artifacts(base: &Path) {
+    let Ok(entries) = fs::read_dir(base) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let expired = metadata
+            .modified()
+            .ok()
+            .and_then(|modified| now.duration_since(modified).ok())
+            .is_some_and(|age| age.as_secs() > 24 * 60 * 60);
+        if expired {
+            if metadata.is_dir() {
+                let _ = fs::remove_dir_all(entry.path());
+            } else {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum SessionError {
+    #[error("session cwd is not a directory: {0}")]
+    InvalidCwd(PathBuf),
+    #[error("managed workspace root is invalid: {0}")]
+    InvalidWorkspaceRoot(PathBuf),
+    #[error("session cwd is outside the managed workspace: {0}")]
+    OutsideWorkspace(PathBuf),
+    #[error("path is outside the managed workspace: {0}")]
+    PathOutsideWorkspace(PathBuf),
+    #[error("capability denied: {0:?}")]
+    CapabilityDenied(Capability),
+    #[error("a transaction is already active")]
+    TransactionAlreadyActive,
+    #[error("no transaction is active")]
+    TransactionNotActive,
+    #[error("transaction operation failed: {0}")]
+    TransactionIo(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileSnapshot {
+    bytes: Vec<u8>,
+    #[cfg(unix)]
+    mode: u32,
+}
+
+fn restore_snapshot(path: &Path, snapshot: &FileSnapshot) -> Result<(), SessionError> {
+    let parent = path.parent().ok_or_else(|| {
+        SessionError::TransactionIo(format!("`{}` has no parent", path.display()))
+    })?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("file");
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| SessionError::TransactionIo(error.to_string()))?
+        .as_nanos();
+    let sequence = ROLLBACK_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temporary = parent.join(format!(
+        ".oshell-rollback-{file_name}-{nonce}-{sequence}.tmp"
+    ));
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
+        file.write_all(&snapshot.bytes)
+            .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(snapshot.mode))
+                .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
+        }
+        file.sync_all()
+            .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
+        fs::rename(&temporary, path).map_err(|error| SessionError::TransactionIo(error.to_string()))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
