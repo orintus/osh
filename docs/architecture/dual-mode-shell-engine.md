@@ -2,7 +2,7 @@
 
 ## 1. 定位
 
-Oshell 是纯执行内核，为 AI Agent、自动化程序和人类调试提供统一能力。它不
+Osh 是纯执行内核，为 AI Agent、自动化程序和人类调试提供统一能力。它不
 绑定模型，也不实现任务规划。
 
 AI-first 是最高设计原则，优先级与验证方式见
@@ -31,7 +31,7 @@ AI-first 是最高设计原则，优先级与验证方式见
                 └──────┬───────┘
                        │ protocol requests
              ┌─────────▼─────────┐
-             │    oshell-cli     │  组合根
+             │    osh-cli     │  组合根
              └─────────┬─────────┘
                        │
        ┌───────────────┼────────────────┐
@@ -59,10 +59,10 @@ AI-first 是最高设计原则，优先级与验证方式见
                     macOS/Linux
 ```
 
-`oshell-protocol` 是稳定的编译期边界。Runtime 实现协议中的 OS-facing traits，
+`osh-protocol` 是稳定的编译期边界。Runtime 实现协议中的 OS-facing traits，
 Engine 与 Primitives 不直接依赖具体进程或 PTY 实现。
 
-结构化操作不经过 `oshell-parser`：schema-bound 请求由协议层校验并直接构造
+结构化操作不经过 `osh-parser`：schema-bound 请求由协议层校验并直接构造
 Execution IR。这一路径是 AI 的主路径。
 
 首版平台承诺是 macOS 和 Linux。Windows 后置，但协议和 Engine 不依赖 Unix
@@ -73,7 +73,7 @@ Windows executable resolver，而不是向核心添加条件分支。
 ## 4. 规划目录
 
 ```text
-oshell/
+osh/
 ├── Cargo.toml
 ├── PROJECT_CONTEXT.md
 ├── AGENTS.md
@@ -82,7 +82,7 @@ oshell/
 │   ├── architecture/
 │   └── compatibility/
 └── crates/
-    ├── oshell-protocol/
+    ├── osh-protocol/
     │   └── src/
     │       ├── lib.rs
     │       ├── ir.rs
@@ -91,7 +91,7 @@ oshell/
     │       ├── event.rs
     │       ├── policy.rs
     │       └── traits.rs
-    ├── oshell-parser/          # Rust-native POSIX compatibility parser
+    ├── osh-parser/          # Rust-native POSIX compatibility parser
     │   └── src/
     │       ├── lib.rs
     │       ├── lexer.rs
@@ -99,7 +99,7 @@ oshell/
     │       ├── posix.rs
     │       ├── expansion.rs
     │       └── lower.rs
-    ├── oshell-engine/
+    ├── osh-engine/
     │   └── src/
     │       ├── lib.rs
     │       ├── engine.rs
@@ -107,14 +107,14 @@ oshell/
     │       ├── session.rs
     │       ├── pipeline.rs
     │       └── interpreter.rs
-    ├── oshell-primitives/
+    ├── osh-primitives/
     │   └── src/
     │       ├── lib.rs
     │       ├── fs.rs
     │       ├── search.rs
     │       ├── process.rs
     │       └── transaction.rs
-    ├── oshell-runtime/
+    ├── osh-runtime/
     │   └── src/
     │       ├── lib.rs
     │       ├── process.rs
@@ -123,13 +123,13 @@ oshell/
     │       ├── sanitizer.rs
     │       ├── guard.rs
     │       └── signal.rs
-    ├── oshell-mcp/
+    ├── osh-mcp/
     │   └── src/
     │       ├── lib.rs
     │       ├── protocol.rs
     │       ├── tools.rs
     │       └── server.rs
-    └── oshell-cli/
+    └── osh-cli/
         └── src/
             ├── main.rs
             ├── lib.rs
@@ -213,10 +213,10 @@ Session 至少拥有：
 
 传输模型：
 
-- `oshell -c '<SOURCE>'`：每次创建临时 session，是 POSIX 文本入口。
-- `oshell`：交互式 REPL；不得维护一套不同语言或执行语义。
+- `osh -c '<SOURCE>'`：每次创建临时 session，是 POSIX 文本入口。
+- `osh`：交互式 REPL；不得维护一套不同语言或执行语义。
 - `serve --stdio`：原生消费者持有长期子进程，请求和结果按行封装。
-- `oshell --mcp`：每个 MCP 客户端映射到明确 session；不得使用进程级隐式
+- `osh --mcp`：每个 MCP 客户端映射到明确 session；不得使用进程级隐式
   全局状态。
 
 stdio 协议需要支持请求 id、取消、并发上限、事件顺序和关闭握手。其版本与
@@ -261,7 +261,7 @@ session，再提交执行请求：
 
 ### Typed primitives
 
-`oshell-primitives` 通过 `PrimitiveRunner` 接入 Engine，Engine 不直接依赖文件
+`osh-primitives` 通过 `PrimitiveRunner` 接入 Engine，Engine 不直接依赖文件
 系统或搜索库。当前结构化操作包括：
 
 - `fs.read`：UTF-8/二进制检查、行范围、行数和字节预算。
@@ -283,15 +283,15 @@ session，再提交执行请求：
 4. 资源上限与取消检查。
 5. 子进程组和文件句柄清理。
 
-Oshell 提供两种策略配置，但只有一套执行语义：
+Osh 提供两种策略配置，但只有一套执行语义：
 
-- `local`：面向直接使用 Oshell 的本地用户，默认沿用当前用户的 OS 权限，
+- `local`：面向直接使用 Osh 的本地用户，默认沿用当前用户的 OS 权限，
   行为接近 Bash。
 - `managed`：面向自动化和受限运行，显式配置 workspace root、capability、
   和控制面路径检查。
 
 交互 REPL 可以请求人类审批。非交互 `managed` 入口在缺少授权时必须失败关闭，
-不能隐式升级权限。上游消费者可以提供更严格的策略，Oshell 自身仍保留独立
+不能隐式升级权限。上游消费者可以提供更严格的策略，Osh 自身仍保留独立
 guard，形成纵深防御。
 
 当前 managed 边界是**协作式策略**：原生 Primitive 和重定向执行严格路径检查；
@@ -300,9 +300,9 @@ guard，形成纵深防御。
 
 ### 环境启动
 
-Oshell 默认不读取 `.bashrc`、`.profile`、`.zshrc` 或插件启动脚本。
+Osh 默认不读取 `.bashrc`、`.profile`、`.zshrc` 或插件启动脚本。
 
-- `local` 继承调用进程的环境，并允许通过 `oshell` 自身配置或显式命令改变
+- `local` 继承调用进程的环境，并允许通过 `osh` 自身配置或显式命令改变
   当前 session。
 - `managed` 只继承显式 allowlist 中的变量；请求可以增加经过 schema 校验的
   环境覆盖。
@@ -310,14 +310,35 @@ Oshell 默认不读取 `.bashrc`、`.profile`、`.zshrc` 或插件启动脚本�
 
 ## 10. 交互与 PTY
 
-交互能力是 Bash 能力覆盖的一部分，但不能成为自动化调用的默认副作用。
+`0.3.0` 起，执行 I/O 由前端选择的 profile 决定，而不是由命令名决定。完整
+决策见 [ADR-0007](../adr/0007-human-shell-execution-profiles.md)。
 
-- 结构化请求和自动化 session 默认使用管道，stdin 只在显式提供数据时开放。
-- PTY 必须通过请求字段或 CLI 参数显式申请。
-- 本地人类入口在 stdout/stdin 是终端时可以自动继承 TTY。
-- 缺少必需输入并检测到交互阻塞时，返回 `interactive_required` 和可执行的
-  非交互替代建议。
-- PTY 后端与管道后端共享 Engine、Session、取消、超时、权限和结果契约。
+### Captured profile
+
+- 用于 JSON、stdio、MCP 和自动化请求。
+- stdin 默认关闭，只在显式提供数据时开放。
+- stdout/stderr 捕获、限额、截断和 artifact 写入。
+- 使用稳定超时、取消和 `interactive_required` 语义。
+
+### HumanTerminal profile
+
+- 用于 Human REPL。
+- 独立外部程序默认直接连接终端并实时输出。
+- stdin/stdout/stderr 在未重定向时继承终端。
+- 统一处理前台进程组、Ctrl-C、Ctrl-Z、窗口尺寸、信号转发和终端恢复。
+- 前台交互作业不继承 Captured profile 的普通命令超时。
+- builtin 和 structured primitive 仍是原生 Osh 操作。
+
+HumanTerminal 不允许通过 `vim`、`npm`、`ls` 等命令白名单逐步选择行为。管道、
+重定向和后台作业由同一执行计划描述；需要终端但无法获得终端的操作必须明确
+失败，不能静默挂起到超时。
+
+两个 profile 共享语言语义、Session、权限、进程登记、取消和清理规则，但
+故意使用不同的输入、输出和超时策略。Human REPL 的终端输出默认不自动成为
+artifact，需要结构化捕获时应使用 Captured profile。
+
+Fish 是 Human REPL 的交互质量基准，不是配置或脚本兼容目标。Osh 不加载
+fish、Zsh 或 Bash 的配置与插件。
 
 ## 11. 文件事务
 
@@ -369,10 +390,10 @@ v2 server 上返回迁移错误，不再静默兼容。
 
 退出语义分两层：
 
-- `oshell -c` 对外部命令保留 `0–255` 退出码；被信号终止时使用
+- `osh -c` 对外部命令保留 `0–255` 退出码；被信号终止时使用
   `128 + signal`。脚本和 CI 可以继续按传统 Shell 语义判断。
 - 结构化结果同时返回稳定的 error category、detail 和 operation id。
-  Parser、权限拒绝、超时等 Oshell 自身失败使用独立稳定码。
+  Parser、权限拒绝、超时等 Osh 自身失败使用独立稳定码。
 - `serve --stdio` 和 MCP 遇到单次命令失败时返回失败结果，不退出长期服务。
 
 ## 13. 实施状态
@@ -387,11 +408,11 @@ v2 server 上返回迁移错误，不再静默兼容。
 
 ## 14. 架构门禁
 
-- `oshell-protocol` 不依赖任何其他 Oshell crate、Tokio 或 OS 进程 API。
-- `oshell-parser` 只处理 POSIX 文本，纯解析/降级，不做文件、网络或进程 IO。
-- `oshell-engine` 不依赖 CLI、MCP、具体 PTY 或具体二进制。
-- `oshell-primitives` 不依赖 CLI、MCP 或传输层。
-- `oshell-cli` 是唯一生产组合根。
+- `osh-protocol` 不依赖任何其他 Osh crate、Tokio 或 OS 进程 API。
+- `osh-parser` 只处理 POSIX 文本，纯解析/降级，不做文件、网络或进程 IO。
+- `osh-engine` 不依赖 CLI、MCP、具体 PTY 或具体二进制。
+- `osh-primitives` 不依赖 CLI、MCP 或传输层。
+- `osh-cli` 是唯一生产组合根。
 - 结构化请求不得先序列化为自定义文本再解析。
 - 架构测试通过 `cargo metadata` 和源码扫描阻止反向依赖。
 - POSIX conformance tests 必须独立于系统 Bash；仅开发对照测试可以调用 Bash。

@@ -1,10 +1,10 @@
-# `oshell` — Project Context & Architecture Blueprint
+# `osh` — Project Context & Architecture Blueprint
 
 ## 1. Project Vision & Positioning
-**`oshell`** is an **AI-Native Universal Shell Engine** written in Rust.
+**`osh`** is an **AI-Native Universal Shell Engine** written in Rust.
 
 * **What it is NOT**: It is not a Bash/Zsh wrapper (`sh -c ...`), nor is it tied to any specific coding agent (like Codex CLI or Claude Code).
-* **What it IS**: It is a standalone, cross-platform (macOS/Linux) foundational execution runtime positioned directly between **Large Language Models (LLMs)** and the **Operating System Kernel**. It replaces traditional human-centric shells (`bash`/`zsh`) as the standard tool-use layer for AI agents.
+* **What it IS**: It is a standalone, cross-platform (macOS/Linux) foundational execution runtime positioned directly between **Large Language Models (LLMs)** and the **Operating System Kernel**. Its Captured profile is the standard tool-use layer for AI agents; from `0.3.0`, its HumanTerminal profile also targets Fish-class daily human shell use.
 
 The first production platform scope is macOS and Linux. Windows is deliberately
 deferred, but platform-specific process, PTY, executable, path, permission, and
@@ -12,11 +12,11 @@ terminal behavior must stay behind adapter traits so Windows can be added with
 Job Objects, ConPTY, and a Windows executable resolver without changing the
 language or Engine semantics.
 
-Oshell is an execution engine, not an Agent Harness. Model selection, planning,
+Osh is an execution engine, not an Agent Harness. Model selection, planning,
 tool-loop control, and agent artifacts belong to upstream systems. The stdio
 protocol is a first-class product surface for native long-lived consumers.
 
-### Why `oshell` Exists (Solving Bash's AI Pain Points)
+### Why `osh` Exists (Solving Bash's AI Pain Points)
 1. **Token Bloat & Visual Noise**: Traditional shells emit ANSI color codes, progress bars, and ASCII formatting meant for human eyes, wasting LLM context windows.
 2. **Quoting & Escaping Hell**: LLMs frequently fail on nested quotes, backslashes, and regex escaping when using `sed`, `awk`, or `echo` to edit files.
 3. **Interactive Deadlocks**: Commands awaiting `stdin` (e.g., `vim`, `less`, missing `-y` flags, password prompts) hang stateless agent subprocesses indefinitely.
@@ -27,14 +27,19 @@ protocol is a first-class product surface for native long-lived consumers.
 
 ## 2. AI-First Decision Priority
 
-AI execution efficiency is the primary interface constraint. When goals
-conflict, use this order:
+AI execution efficiency is the primary interface constraint for the Captured
+profile. When machine-profile goals conflict, use this order:
 
 1. Correctness, determinism, and resource cleanup.
 2. AI execution efficiency: first-pass validity, fewer round trips, lower
    context use, lower latency, and actionable recovery.
 3. Capability coverage relative to non-interactive Bash.
-4. Human readability.
+4. Human readability of machine results.
+
+The `0.3.0` HumanTerminal profile is a separate first-class product surface.
+Within that profile, prioritize terminal correctness and daily workflow
+completeness before syntax breadth. Its rules are defined in
+[ADR-0007](docs/adr/0007-human-shell-execution-profiles.md).
 
 AI efficiency is not only token count. It includes request validity, schema
 self-correction, irrelevant output, retries, and end-to-end latency. Human
@@ -62,8 +67,10 @@ The accepted architecture is defined in
 [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) and
 [dual-mode-shell-engine.md](docs/architecture/dual-mode-shell-engine.md).
 
-Oshell provides two execution modes that lower into one versioned Execution IR.
-They must never create separate executors.
+Osh provides two input modes that lower into one versioned command IR. From
+`0.3.0`, the same command semantics may be executed through Captured or
+HumanTerminal I/O profiles; these profiles do not create separate command
+languages or executors.
 
 ### Mode 1: AI-Native Structured Operations
 
@@ -125,15 +132,20 @@ Security has two selectable profiles backed by the same engine:
 Profiles only alter policy and guard inputs. Missing authorization in a
 non-interactive managed session fails closed and never upgrades implicitly.
 
-Oshell never loads `.bashrc`, `.profile`, `.zshrc`, or plugin startup files
+Osh never loads `.bashrc`, `.profile`, `.zshrc`, or plugin startup files
 implicitly. `local` inherits the caller environment; `managed` uses an explicit
 allowlist plus schema-validated overrides. Explicit initialization-script
 execution is not implemented in Alpha.4.
 
-Interactive programs are supported through an explicitly requested PTY. Local
-human entry may inherit the terminal automatically; structured and automated
-requests default to pipes and controlled stdin. Commands must be bounded by a
-timeout when interaction is not explicitly requested.
+The planned `0.3.0` interactive startup file is `~/.oshrc`. `OSH_CONFIG` or
+`--config` overrides it and `--no-config` disables loading. Interactive startup
+files are not loaded for `-c` or script execution.
+
+`0.2.0-beta.1` supports interactive programs through an explicitly requested
+PTY. The `0.3.0` HumanTerminal profile replaces that stopgap: standalone
+external commands in the Human REPL use terminal-native execution by default,
+without command allowlists. Structured and automated requests remain in the
+Captured profile with pipes, controlled stdin and bounded timeouts.
 
 Transactions are explicit: only `tx.begin` creates a rollback boundary. Inside
 an active transaction, transaction-aware native writes are journaled
@@ -143,7 +155,7 @@ affected-path declarations are future work.
 The Bash capability and verification scope is tracked in
 [bash-capability-matrix.md](docs/compatibility/bash-capability-matrix.md).
 
-### Alpha.4 implementation status
+### Alpha.4 baseline and 0.3.0 rename
 
 `0.2.0-alpha.4` is the cumulative Session/Protocol/MCP milestone. The Alpha.1
 baseline remains documented in
@@ -156,7 +168,7 @@ supported/unsupported contract and first public version are defined in
 Implemented:
 
 - Versioned protocol request/result v2 and a shared command IR.
-- `oshell-engine` session and execution lifecycle.
+- `osh-engine` session and execution lifecycle.
 - Schema-bound structured requests using `{"mode":"structured","operation":...}`.
 - `StageCommand` unifies external commands and session builtins in the same IR.
 - `PrimitiveRunner` keeps Engine independent from filesystem/search implementations.
@@ -174,8 +186,9 @@ Implemented:
 - Literal `<<EOF` heredocs with pipeline support.
 - Interactive REPL with history, multiline input, Ctrl-C/Ctrl-D, environment
   expansion, globbing, local command substitution and basic `if/for/while`.
-- Explicit PTY execution through `--tty` and the REPL `tty` command.
-- `oshell doctor` with config, policy, PATH, temporary-directory, PTY, and
+- Standalone external commands use a direct terminal profile in interactive
+  sessions; machine interfaces remain captured.
+- `osh doctor` with config, policy, PATH, temporary-directory, PTY, and
   dependency checks; detailed build information and local installation.
 - Explicit `tx.begin`/`tx.commit`/`tx.rollback`, with automatic snapshots for
   native `fs.patch` writes.
@@ -186,13 +199,13 @@ Implemented:
 - FIFO per-session execution queues with globally bounded cross-session
   concurrency.
 - Opaque process handles with `process.list`, `process.inspect`, and
-  `process.kill` scoped to Oshell-owned process groups.
+  `process.kill` scoped to Osh-owned process groups.
 - Protocol v2 request, cancel, session-control, response, and lifecycle event
   frames.
 - MCP `2026-07-28` stdio adapter backed by official `rmcp 3.12.1`.
 - Presentation-only Human TTY Layer for REPL highlighting, deterministic
   completion, a quiet semantic prompt and structured result rendering.
-- `oshell serve --stdio` newline-delimited JSON with a persistent in-process
+- `osh serve --stdio` newline-delimited JSON with a persistent in-process
   session; malformed requests and command failures return errors without
   terminating the server.
 - Rust-native parsing for supported simple and compound command forms with
@@ -204,7 +217,7 @@ Implemented:
 - Direct external process spawn plus cwd and environment overrides.
 - Timeout handling with cleanup of every process group in the pipeline.
 - Bounded stdout/stderr capture with head/tail truncation statistics.
-- `oshell -c '<SOURCE>'` human output, `--json`, and exit-code propagation.
+- `osh -c '<SOURCE>'` human output, `--json`, and exit-code propagation.
 - REPL startup status with Alpha version, policy profile, cwd, and limits.
 - Cross-platform REPL and PTY tests, including Ctrl-C cancellation and process
   group cleanup.
@@ -230,11 +243,12 @@ Not implemented or explicitly excluded from Alpha.4:
 
 ## 4. Planned Repository Structure (Cargo Workspace)
 
-The current checkout implements the Alpha.4 slice. The tree below also
+The current checkout implements the `0.3.0-alpha.1` rename and first Terminal
+profile slice. The tree below also
 shows planned modules; target-only files are not evidence of implementation.
 
 ```text
-oshell/
+osh/
 ├── Cargo.toml                  # Workspace root & shared dependency versions (Rust 2024 Edition)
 ├── PROJECT_CONTEXT.md          # Architectural reference & AI coding assistant context
 ├── docs/
@@ -242,7 +256,7 @@ oshell/
 │   ├── architecture/           # Cross-crate design documents
 │   └── compatibility/          # Bash capability and conformance matrix
 └── crates/
-    ├── oshell-protocol/        # [Contract Layer] Execution IR, requests, results, events, traits
+    ├── osh-protocol/        # [Contract Layer] Execution IR, requests, results, events, traits
     │   ├── Cargo.toml
     │   └── src/
     │       ├── lib.rs
@@ -254,7 +268,7 @@ oshell/
     │       ├── policy.rs       # Capability, risk and approval contracts
     │       └── traits.rs       # OS-facing engine and runtime traits
     │
-    ├── oshell-parser/          # [Language Layer] Rust-native POSIX compatibility parser
+    ├── osh-parser/          # [Language Layer] Rust-native POSIX compatibility parser
     │   ├── Cargo.toml
     │   └── src/
     │       ├── lib.rs
@@ -264,7 +278,7 @@ oshell/
     │       ├── expansion.rs    # Variable, glob and command expansion
     │       └── lower.rs        # AST to Execution IR
     │
-    ├── oshell-engine/          # [Kernel Layer] Resolution, scheduling, interpretation and sessions
+    ├── osh-engine/          # [Kernel Layer] Resolution, scheduling, interpretation and sessions
     │   ├── Cargo.toml
     │   └── src/
     │       ├── lib.rs
@@ -274,7 +288,7 @@ oshell/
     │       ├── pipeline.rs     # Pipeline/redirect scheduling and stream adapters
     │       └── interpreter.rs  # Statements, status and control-flow semantics
     │
-    ├── oshell-primitives/      # [Native Layer] Typed AI-native operations
+    ├── osh-primitives/      # [Native Layer] Typed AI-native operations
     │   ├── Cargo.toml
     │   └── src/
     │       ├── lib.rs
@@ -284,7 +298,7 @@ oshell/
     │       ├── process.rs      # Process inspection and management primitives
     │       └── transaction.rs  # Scoped snapshots and rollback
     │
-    ├── oshell-runtime/         # [OS Adapter Layer] Process, PTY, signals, sanitization and guards
+    ├── osh-runtime/         # [OS Adapter Layer] Process, PTY, signals, sanitization and guards
     │   ├── Cargo.toml
     │   └── src/
     │       ├── lib.rs
@@ -295,7 +309,7 @@ oshell/
     │       ├── guard.rs        # Path boundary and capability enforcement
     │       └── signal.rs       # Process-group and signal handling
     │
-    ├── oshell-mcp/             # [MCP Adapter] JSON-RPC tools mapped to the same engine
+    ├── osh-mcp/             # [MCP Adapter] JSON-RPC tools mapped to the same engine
     │   ├── Cargo.toml
     │   └── src/
     │       ├── lib.rs
@@ -303,7 +317,7 @@ oshell/
     │       ├── tools.rs
     │       └── server.rs
     │
-    └── oshell-cli/             # [Composition Root] Single binary: run, serve, REPL and MCP
+    └── osh-cli/             # [Composition Root] Single binary: run, serve, REPL and MCP
         ├── Cargo.toml
         └── src/
             ├── main.rs         # Process entry and stable exit mapping
@@ -341,7 +355,7 @@ stdout/stderr, truncation state, session effects, errors and hints.
   "protocol_version": 1,
   "ok": true,
   "exit_code": 0,
-  "cwd": "/Users/dev/oshell",
+  "cwd": "/Users/dev/osh",
   "duration_ms": 42,
   "stdout": {
     "text": "hello",
@@ -358,23 +372,23 @@ stdout/stderr, truncation state, session effects, errors and hints.
 * **`hint` (Self-Healing Mechanism)**: Every failure receives an actionable
   hint, either specific to the operation or from a stable default mapping.
 
-Exit semantics have two layers. `oshell -c` preserves external command exit
+Exit semantics have two layers. `osh -c` preserves external command exit
 codes `0–255` and maps signals to `128 + signal`. Structured results add stable
-Oshell error categories. Parser, policy, and timeout failures use distinct
-Oshell codes; a failed command never terminates a long-lived stdio server.
+Osh error categories. Parser, policy, and timeout failures use distinct
+Osh codes; a failed command never terminates a long-lived stdio server.
 
 Transport rules:
 
-- `oshell -c '<SOURCE>'`: the primary one-shot text entry in a temporary
+- `osh -c '<SOURCE>'`: the primary one-shot text entry in a temporary
   session. It accepts POSIX-compatible text.
 - Structured operations: schema-bound requests through a structured transport;
   they bypass the POSIX parser and directly construct the Execution IR.
-- `oshell`: interactive REPL using the same parser and engine.
-- `oshell serve --stdio`: protocol v2 newline-delimited JSON with explicit
+- `osh`: interactive REPL using the same parser and engine.
+- `osh serve --stdio`: protocol v2 newline-delimited JSON with explicit
   sessions, request cancellation, bounded cross-session concurrency, responses,
   and ordered lifecycle events. Protocol v1 clients receive
   `unsupported_protocol_version`.
-- `oshell --mcp`: MCP `2026-07-28` tools over stdio, backed by the same session
+- `osh --mcp`: MCP `2026-07-28` tools over stdio, backed by the same session
   manager and engine.
 - Raw child output must never share the structured protocol stream.
 
@@ -387,20 +401,25 @@ The Session/Process, Protocol v2, and MCP sequence is implemented for
 [session-protocol-mcp.md](docs/roadmap/session-protocol-mcp.md).
 
 The first public release is `0.2.0-beta.1`; its hardening-only plan is in
-[public-beta.md](docs/roadmap/public-beta.md). Work after `0.2.0-alpha.4` starts
-with evidence from this milestone:
+[public-beta.md](docs/roadmap/public-beta.md).
 
-1. Add ANSI/CR sanitization and `interactive_required` preflight.
-2. Add deletion/move primitives, stdin-aware primitives, and declared external
-   side-effect transactions.
-3. Add functions, arrays, `case`, `until`, subshells, and remaining matrix items
-   based on demonstrated value.
-4. Evaluate OS-level sandboxing and non-stdio MCP transports only after their
-   threat models and consumers are defined.
+The next product milestone is `0.3.0`, a Fish-class Human Shell tracked in
+[human-shell-0.3.md](docs/roadmap/human-shell-0.3.md). Its architecture is
+defined by ADR-0007:
+
+1. Add Captured and HumanTerminal execution profiles.
+2. Implement terminal-native external commands, job control and signal handling.
+3. Complete daily shell language and session configuration.
+4. Add Fish-class history, completion, hints and editing UX.
+5. Remove command-specific PTY patches after the general path is stable.
+
+After `0.3.0`, add deletion/move primitives, stdin-aware primitives, declared
+external side-effect transactions, OS-level sandboxing, and non-stdio MCP
+transports according to demonstrated workflows and threat models.
 
 ---
 
-## 8. Coding Guidelines for AI Assistants Working on `oshell`
+## 8. Coding Guidelines for AI Assistants Working on `osh`
 * **Zero Shell Wrapping**: Never use `Command::new("sh")` or `Command::new("bash")` in production runtime paths. Always resolve binaries directly or execute native Rust syscalls.
 * **Platform Target**: Primary development and testing target is **macOS (Darwin)**, maintaining clean abstractions for Linux compatibility.
 * **Error Handling**: Use `thiserror` for structured library and CLI-boundary errors. All runtime errors must translate cleanly into the JSON `Result Contract` rather than panicking.

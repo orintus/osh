@@ -1,6 +1,6 @@
 # Bash 非交互能力矩阵
 
-本矩阵是 `0.2.0-alpha.4` 当前范围的能力状态源。Bash 是参考实现和测试基准，
+本矩阵是 `0.3.0-alpha.1` 当前范围的能力状态源。Bash 是参考实现和测试基准，
 不是生产运行时依赖。
 
 公开发布支持和排除范围以
@@ -14,14 +14,24 @@
 
 - `未开始`：没有实现或验收测试。
 - `部分`：有实现，但兼容性、边界或跨平台验证仍不完整。
-- `完成`：Alpha.4 定义的核心语义、错误路径和端到端测试均通过。
+- `完成`：当前 Alpha 定义的核心语义、错误路径和端到端测试均通过。
 - `超过`：在 Bash 文本接口之外提供稳定的结构化能力。
 
 `完成` 只表示对应行的冻结范围，不代表完整 Bash 兼容。
 
+## `0.3.0` Human Shell 目标
+
+`0.3.0` 计划将 Human REPL 提升为可日常替代 fish 的完整交互 Shell，重点包括
+HumanTerminal 外部程序执行、作业控制、函数/变量/别名、显式启动配置、
+source 和 Fish-class 历史、补全、提示与多行编辑。
+
+这不是 Bash、Zsh 或 fish 配置/插件兼容目标。本矩阵中的“未开始”和“部分”
+仍是当前 `0.3.0-alpha.1` 的真实状态；`0.3.0` 范围和验收门禁以
+[Human Shell 路线图](../roadmap/human-shell-0.3.md) 为准。
+
 ## 语言与展开
 
-| 能力 | Bash 参考 | Alpha.4 状态 | 验收与差异 |
+| 能力 | Bash 参考 | 当前状态 | 验收与差异 |
 | --- | --- | --- | --- |
 | 简单命令与 argv | 是 | 完成 | 直接 executable + argv 执行；支持顺序、短路和管道组合 |
 | 单/双引号与反斜杠 | 是 | 部分 | 基础引号、空参数和简单转义已测试；高级转义未覆盖 |
@@ -34,7 +44,7 @@
 
 ## 组合
 
-| 能力 | Bash 参考 | Alpha.4 状态 | 验收与差异 |
+| 能力 | Bash 参考 | 当前状态 | 验收与差异 |
 | --- | --- | --- | --- |
 | 顺序命令 `;` | 是 | 完成 | Session effect、退出状态和程序级 deadline 已实现 |
 | `&&` / `||` | 是 | 完成 | 短路和状态传播已通过端到端测试 |
@@ -48,7 +58,7 @@
 
 ## 控制与复用
 
-| 能力 | Bash 参考 | Alpha.4 状态 | 验收与差异 |
+| 能力 | Bash 参考 | 当前状态 | 验收与差异 |
 | --- | --- | --- | --- |
 | `if` / `elif` / `else` | 是 | 完成 | 条件状态和分支执行已测试 |
 | `case` | 是 | 未开始 | 不支持 |
@@ -61,7 +71,7 @@
 
 ## 会话与运行控制
 
-| 能力 | Bash 参考 | Alpha.4 状态 | 验收与差异 |
+| 能力 | Bash 参考 | 当前状态 | 验收与差异 |
 | --- | --- | --- | --- |
 | `cd` / `pwd` / `export` / `unset` | 是 | 完成 | 作为独立命令持久修改 Session |
 | 管道或重定向中的 builtin | 是 | 未开始 | 明确返回 `unsupported_command_context` |
@@ -70,12 +80,12 @@
 | 超时与取消 | 部分交互 Shell 能力 | 完成 | timeout、REPL Ctrl-C、v2 request cancel、queued cancel 和进程组终止已测试 |
 | 输出截断与 artifact | 否 | 完成 | head/tail、截断统计、完整 artifact 和 `output_read`/`output_tail` |
 | ANSI/CR 净化 | 否 | 未开始 | 当前保留原始输出字节 |
-| PTY 模式 | 交互 Shell | 部分 | `--tty`、REPL `tty`、分页器和 Ctrl-C 已跨平台测试；编辑器/密码提示未自动化 |
+| 终端 profile | 交互 Shell | 部分 | 独立外部命令直接继承终端并流式输出；作业控制和完整 TUI 信号矩阵尚未完成 |
 | 原生文件事务 | 否 | 完成 | `tx.begin`/`tx.commit`/`tx.rollback` 自动覆盖 `fs.patch` |
 | 外部命令副作用事务 | 否 | 未开始 | 不声明或不回滚外部程序副作用 |
 | local/managed policy | Shell 原生权限 | 部分 | workspace 与 capability 边界已实现；审批和 OS 沙箱未实现 |
 | 会话生命周期 | 否 | 完成 | 每 session FIFO、跨 session bounded concurrency、close/cancel 清理 |
-| Oshell-owned 进程控制 | Shell 部分能力 | 完成 | opaque handle 的 list/inspect/kill；不接受任意 PID |
+| Osh-owned 进程控制 | Shell 部分能力 | 完成 | opaque handle 的 list/inspect/kill；不接受任意 PID |
 | 结构化结果与自纠错 | 否 | 完成 | 协议 v2、稳定错误 code 和可执行 hint |
 | stdio 生命周期事件 | 否 | 完成 | accepted/started/finished/cancelled、process 和 session 事件 |
 | MCP 工具接口 | 否 | 超过 | `rmcp` stdio、专用强 schema tools，复用同一 Engine |

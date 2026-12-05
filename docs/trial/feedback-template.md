@@ -1,4 +1,4 @@
-# Oshell Human Trial Feedback
+# Osh Human Trial Feedback
 
 - Build/version:
 - Platform:

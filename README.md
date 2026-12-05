@@ -1,20 +1,22 @@
-# Oshell
+# Osh
 
-Oshell is an AI-native shell engine for agents, automation, and human
+Osh is an AI-native shell engine for agents, automation, and human
 debugging. It combines schema-bound structured operations with a Rust-native
 POSIX frontend, lowering both into one execution engine without invoking
 `sh` or `bash` at runtime.
 
-> **Status: frozen early alpha (`0.2.0-alpha.4`, 2026-12-05).** Oshell is not yet a
-> complete Bash replacement or production-ready operating-system sandbox.
-> Alpha.4 includes session/process lifecycle, protocol v2, and MCP stdio.
+> **Status: early alpha (`0.3.0-alpha.1`, 2026-12-05).** Osh is not yet a
+> complete Bash or fish replacement or production-ready operating-system
+> sandbox. This baseline includes the Osh rename, protocol v2, MCP stdio and the
+> first terminal-native execution profile.
 > The first public release target is **`0.2.0-beta.1`**; see the
-> [product scope](docs/product-scope.md).
+> [product scope](docs/product-scope.md). The next major product milestone is
+> **`0.3.0`**, a Fish-class daily Human Shell.
 
-## Why Oshell
+## Why Osh
 
 Traditional shells expose a text interface optimized for people, not language
-models. Oshell is designed to reduce quoting failures, context-heavy output,
+models. Osh is designed to reduce quoting failures, context-heavy output,
 interactive deadlocks, and loss of session state while retaining a familiar
 non-interactive shell workflow.
 
@@ -22,12 +24,12 @@ Its design priorities are:
 
 1. Correctness, determinism, and resource cleanup.
 2. Efficient and reliable AI execution.
-3. Bash-compatible non-interactive capability coverage.
-4. Human-readable rendering.
+3. Complete daily Human REPL workflows.
+4. Bash-compatible capability coverage.
 
 ## Architecture
 
-Oshell uses two frontends and one execution path:
+Osh uses two frontends and one execution path:
 
 ```text
 POSIX source  -> Rust lexer/parser/lowering --+
@@ -42,6 +44,8 @@ Structured request -> schema validation -----+
 - CLI, REPL, and stdio serving share the same session, policy, and result
   contracts.
 - Structured results are authoritative; terminal output is a rendering layer.
+- The planned `0.3.0` HumanTerminal profile executes external programs directly
+  against the terminal while machine profiles retain captured execution.
 
 See [the architecture overview](docs/architecture/dual-mode-shell-engine.md)
 and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
@@ -56,11 +60,12 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
 - Structured `fs.read`, `code.search`, `fs.patch`, output artifact reads, and
   explicit transaction rollback.
 - Managed workspace boundaries and read/write/execute capabilities.
-- Explicit PTY execution for pagers, editors, and terminal programs.
+- Terminal-native execution for standalone external commands in interactive
+  sessions; Captured execution remains the default for machine interfaces.
 - Protocol v2 stdio serving with explicit sessions, cancellation, bounded
   concurrency, and lifecycle events.
-- Oshell-owned process inspection and termination through opaque handles.
-- MCP `2026-07-28` tools over stdio through `oshell --mcp`.
+- Osh-owned process inspection and termination through opaque handles.
+- MCP `2026-07-28` tools over stdio through `osh --mcp`.
 - TTY-only shell syntax highlighting, deterministic completion, a quiet
   semantic prompt, and structured human result rendering that never alter JSON
   or captured bytes.
@@ -68,6 +73,9 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
 
 The exact compatibility status is tracked in the
 [Bash capability matrix](docs/compatibility/bash-capability-matrix.md).
+
+The Fish-class Human Shell plan is tracked in
+[`0.3.0` Human Shell](docs/roadmap/human-shell-0.3.md).
 
 ## Requirements
 
@@ -83,15 +91,15 @@ Clone the repository:
 
 ```sh
 git clone https://github.com/orintus/oshell.git
-cd oshell
+cd osh
 ```
 
 Build and inspect the binary:
 
 ```sh
-cargo build -p oshell-cli --bin oshell
-target/debug/oshell --version
-target/debug/oshell doctor
+cargo build -p osh-cli --bin osh
+target/debug/osh --version
+target/debug/osh doctor
 ```
 
 `doctor` checks runtime configuration, the effective security policy, PATH,
@@ -101,19 +109,19 @@ temporary-directory writes, PTY support, and required `cargo`, `git`, and
 Run a one-shot command:
 
 ```sh
-target/debug/oshell -c 'printf "hello\n"'
+target/debug/osh -c 'printf "hello\n"'
 ```
 
 Return the versioned structured result:
 
 ```sh
-target/debug/oshell --json -c 'printf "hello\n"'
+target/debug/osh --json -c 'printf "hello\n"'
 ```
 
 Start the REPL:
 
 ```sh
-target/debug/oshell
+target/debug/osh
 ```
 
 The REPL prints the Alpha version, active security profile, working directory,
@@ -122,23 +130,23 @@ and known limitations before the first prompt.
 Run an interactive terminal program:
 
 ```sh
-target/debug/oshell --tty -c 'less README.md'
+target/debug/osh -c 'less README.md'
 ```
 
 Start the MCP stdio server:
 
 ```sh
-target/debug/oshell --mcp
+target/debug/osh --mcp
 ```
 
 Install to `~/.local/bin`:
 
 ```sh
 ./scripts/install-local.sh
-~/.local/bin/oshell doctor
+~/.local/bin/osh doctor
 ```
 
-Oshell does not edit shell startup files. Add `~/.local/bin` to `PATH` yourself
+Osh does not edit shell startup files. Add `~/.local/bin` to `PATH` yourself
 if it is not already present.
 
 Fatal CLI errors have stable machine-readable codes and actionable hints. With
@@ -162,7 +170,7 @@ session before executing requests:
 ```sh
 printf '%s\n' \
   '{"protocol_version":2,"type":"request","id":"create","method":"session.create","params":{}}' \
-  | target/debug/oshell serve --stdio
+  | target/debug/osh serve --stdio
 ```
 
 Protocol v1 clients receive `unsupported_protocol_version`; see the
@@ -185,7 +193,7 @@ intended for direct local use. `managed` mode requires an explicit workspace
 root and capabilities:
 
 ```sh
-target/debug/oshell \
+target/debug/osh \
   --managed \
   --workspace-root . \
   --allow-read \
@@ -196,7 +204,7 @@ target/debug/oshell \
 
 **The managed `ExecuteCommand` capability is a cooperative policy boundary,
 not an OS sandbox.** An authorized external process keeps the caller's
-operating-system permissions. Do not use Oshell as root or for irreversible
+operating-system permissions. Do not use Osh as root or for irreversible
 system administration.
 
 Native file writes use same-directory atomic replacement. Transactions
@@ -206,7 +214,7 @@ arbitrary side effects from external programs are not automatically rollbackable
 ## Current limitations
 
 - Windows is not supported.
-- Oshell is not a complete POSIX or Bash implementation.
+- Osh is not a complete POSIX or Bash implementation.
 - Functions, arrays, aliases, job control, and startup scripts are not supported.
 - Deletion/move primitives, Streamable HTTP MCP, MCP resources/prompts/sampling,
   and stdout/stderr chunk streaming are not implemented.
@@ -227,7 +235,7 @@ Run the quality gates from the repository root:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo build --release -p oshell-cli --bin oshell
+cargo build --release -p osh-cli --bin osh
 ./scripts/check-size.sh
 ```
 
@@ -243,7 +251,7 @@ Run the complete re-playable Alpha acceptance gate:
 
 The gate builds a release binary, performs clean local installs, runs the six
 acceptance scenarios ten times, and executes the 100-request mixed-command
-resource check. Use `OSHELL_ACCEPTANCE_KEEP=1` to retain temporary install
+resource check. Use `OSH_ACCEPTANCE_KEEP=1` to retain temporary install
 artifacts. Run only the resource stress test with:
 
 ```sh
@@ -264,10 +272,12 @@ avoid consuming limited macOS runner capacity during routine development.
 - [Product scope](docs/product-scope.md)
 - [Human TTY Layer ADR](docs/adr/0006-human-tty-layer.md)
 - [Human TTY Layer plan](docs/roadmap/human-tty-layer.md)
+- [Human Shell execution profiles ADR](docs/adr/0007-human-shell-execution-profiles.md)
+- [0.3.0 Human Shell plan](docs/roadmap/human-shell-0.3.md)
 - [Human trial guide](docs/trial/human-trial-guide.md)
 - [Known limitations](docs/trial/known-limitations.md)
 - [Bash compatibility](docs/compatibility/bash-capability-matrix.md)
 
 ## License
 
-Oshell is licensed under the [MIT License](LICENSE).
+Osh is licensed under the [MIT License](LICENSE).

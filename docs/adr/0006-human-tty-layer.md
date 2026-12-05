@@ -5,13 +5,13 @@
 
 ## 背景
 
-Oshell is AI-first, but a capable human REPL is important for discoverability,
+Osh is AI-first, but a capable human REPL is important for discoverability,
 demonstration, and daily use. Machine-readable results must remain independent
 from terminal presentation.
 
 ## 决策
 
-Oshell adds a presentation-only Human TTY Layer. It may provide:
+Osh adds a presentation-only Human TTY Layer. It may provide:
 
 - Shell-syntax highlighting while editing REPL input.
 - Deterministic local completion for commands, paths and environment names.
@@ -25,7 +25,7 @@ The Human TTY Layer must not:
 - add ANSI sequences to JSON, artifacts, stdio protocol frames or MCP responses;
 - parse external stdout as JSON or infer source-code language;
 - use network services, language servers or model-generated completions;
-- turn Oshell into an editor or IDE.
+- turn Osh into an editor or IDE.
 
 ## Activation
 
@@ -38,6 +38,10 @@ The Human TTY Layer must not:
 - Protocol v2 stdio and MCP are unaffected.
 - Managed sessions only complete paths inside their workspace and only suggest
   executable commands when execution is permitted.
+- In the REPL, a standalone `ls` command uses PTY presentation and the
+  platform `ls` color option so native columns, file types and colors are
+  preserved. Pipelines, redirections, JSON and stdio remain non-PTY. This is an
+  interim preview behavior and is superseded by ADR-0007.
 
 ## Completion Rules
 
@@ -55,6 +59,8 @@ The Human TTY Layer must not:
 - Status uses `✓`/`✗`, section labels are dim, and machine output is never
   modified by these presentation choices.
 - External command stdout/stderr remains text and is never reinterpreted.
+- `ls` output is not parsed or recolored by Osh; the command renders its own
+  terminal output.
 - Truncation, artifact handles, failure code and hint must stay visible.
 - Piped and redirected output retains the current non-ANSI behavior.
 - The Git prompt reads `.git/HEAD` directly and does not run `git status`.
@@ -64,5 +70,5 @@ The Human TTY Layer must not:
 ## Consequences
 
 Human discoverability improves without changing the machine contract.
-Highlighter and completer code stays inside `oshell-cli`; protocol and engine
+Highlighter and completer code stays inside `osh-cli`; protocol and engine
 crates do not depend on terminal presentation libraries.

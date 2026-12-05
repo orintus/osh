@@ -9,7 +9,7 @@
 - 不同 Session 由全局 semaphore 限制并发，默认上限为 8。
 - Session 状态为 `active → closing → closed`。关闭会取消 queued/running 请求、
   清理进程组和 artifact，然后移除 Session。
-- Oshell 只记录自身启动的 process group。`process.list`、`process.inspect` 和
+- Osh 只记录自身启动的 process group。`process.list`、`process.inspect` 和
   `process.kill` 使用 opaque `ProcessHandle`，不接受任意 OS PID。
 - SIGTERM 是默认终止信号；`force=true` 使用 SIGKILL。
 - Engine 持有 `Arc<dyn ProcessRunner>` 和 `Arc<dyn PrimitiveRunner>`，可被多个

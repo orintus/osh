@@ -2,16 +2,18 @@
 
 - 状态：Quiet Semantic 已实现并通过 macOS/Linux 验收
 - 归属：首个公开 Beta 的人类交互范围
+- 后续：Fish 级日常交互能力由
+  [0.3.0 Human Shell](human-shell-0.3.md) 继续实现
 
 ## Default Visual Style: Quiet Semantic
 
 - Use the ANSI 16-color palette only; no Nerd Font, Powerline glyphs or icon
   packages are required.
 - In Git repositories, show a two-line prompt:
-  `~/Orintus.ai/Oshell  main` followed by `❯`.
+  `~/Orintus.ai/Osh  main` followed by `❯`.
 - Outside Git, keep the prompt on one line: `~/Projects ❯`.
 - Shorten long paths to the final directory component, for example
-  `~/…/Oshell`.
+  `~/…/Osh`.
 - Color the working directory cyan, branch magenta, nonzero status red, and
   the prompt marker green on success or red on failure.
 - Do not run `git status` from the prompt; reading `.git/HEAD` is sufficient.
@@ -20,6 +22,9 @@
   strings are red. Connectors and redirections are yellow.
 - Render structured results with `✓` or `✗`, dim section labels, semantically
   colored JSON and dim artifact metadata.
+- A standalone `ls` in the REPL keeps the platform command's native columns,
+  file-type colors and directory formatting by running it against a PTY. This
+  is an interim behavior to be replaced by the general HumanTerminal profile.
 
 ## Goal
 
@@ -40,7 +45,7 @@ AI-first structured contract and the 10 MiB release limit.
 
 ## Workstream 2: REPL Syntax Highlighting
 
-- Add a `rustyline::Highlighter` implementation in `oshell-cli`.
+- Add a `rustyline::Highlighter` implementation in `osh-cli`.
 - Distinguish commands, builtins, arguments, quotes, variables, connectors,
   pipes, redirections and incomplete syntax.
 - Reuse parser/lexer knowledge where practical; highlighting must not affect
@@ -62,6 +67,8 @@ AI-first structured contract and the 10 MiB release limit.
 
 - Human output remains plain text when piped or redirected.
 - External command output is never syntax-highlighted or reparsed.
+- Standalone interactive `ls` preserves native terminal columns and colors;
+  pipelines and redirected `ls` remain byte-oriented.
 - `--json`, protocol v2 stdio and MCP output remain byte-for-byte ANSI-free.
 - Preserve existing exit codes and error text.
 - No configuration UI, editor panes or language-server integration.

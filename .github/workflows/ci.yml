@@ -19,5 +19,5 @@ jobs:
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo fmt --all -- --check
-      - run: cargo build --release -p oshell-cli --bin oshell
+      - run: cargo build --release -p osh-cli --bin osh
       - run: ./scripts/check-size.sh

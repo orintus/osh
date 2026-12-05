@@ -748,17 +748,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "oshell-cli"
-version = "0.2.0-alpha.4"
+name = "osh-cli"
+version = "0.3.0-alpha.1"
 dependencies = [
  "clap",
  "crossterm",
- "oshell-engine",
- "oshell-mcp",
- "oshell-parser",
- "oshell-primitives",
- "oshell-protocol",
- "oshell-runtime",
+ "osh-engine",
+ "osh-mcp",
+ "osh-parser",
+ "osh-primitives",
+ "osh-protocol",
+ "osh-runtime",
  "portable-pty",
  "rmcp",
  "rustyline",
@@ -769,24 +769,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "oshell-engine"
-version = "0.2.0-alpha.4"
+name = "osh-engine"
+version = "0.3.0-alpha.1"
 dependencies = [
  "glob",
- "oshell-parser",
- "oshell-protocol",
+ "osh-parser",
+ "osh-protocol",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
 ]
 
 [[package]]
-name = "oshell-mcp"
-version = "0.2.0-alpha.4"
+name = "osh-mcp"
+version = "0.3.0-alpha.1"
 dependencies = [
- "oshell-engine",
- "oshell-protocol",
- "oshell-runtime",
+ "osh-engine",
+ "osh-protocol",
+ "osh-runtime",
  "rmcp",
  "schemars",
  "serde",
@@ -796,20 +796,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "oshell-parser"
-version = "0.2.0-alpha.4"
+name = "osh-parser"
+version = "0.3.0-alpha.1"
 dependencies = [
- "oshell-protocol",
+ "osh-protocol",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "oshell-primitives"
-version = "0.2.0-alpha.4"
+name = "osh-primitives"
+version = "0.3.0-alpha.1"
 dependencies = [
  "globset",
  "ignore",
- "oshell-protocol",
+ "osh-protocol",
  "regex",
  "serde_json",
  "sha2",
@@ -818,8 +818,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "oshell-protocol"
-version = "0.2.0-alpha.4"
+name = "osh-protocol"
+version = "0.3.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -828,13 +828,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "oshell-runtime"
-version = "0.2.0-alpha.4"
+name = "osh-runtime"
+version = "0.3.0-alpha.1"
 dependencies = [
  "crossterm",
  "nix 0.31.4",
  "os_pipe",
- "oshell-protocol",
+ "osh-protocol",
  "portable-pty",
  "sha2",
  "thiserror 2.0.21",

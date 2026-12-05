@@ -5,13 +5,13 @@
 
 ## 背景
 
-Oshell 的定位是 AI-Native Shell。仅有“面向 AI”的描述不足以约束设计。
+Osh 的定位是 AI-Native Shell。仅有“面向 AI”的描述不足以约束设计。
 当人类可读性、传统 Shell 习惯或实现便利性发生冲突时，需要明确的决策
 顺序，否则结构化能力会退化为字符串命令的另一层包装。
 
 ## 决策
 
-Oshell 的功能与接口发生冲突时，按以下顺序决策：
+Osh 的功能与接口发生冲突时，按以下顺序决策：
 
 1. **正确性与确定性**：结果可验证，错误可分类，资源可回收。
 2. **AI 执行效率**：更高首次成功率、更少往返、更少上下文消耗、更低延迟。
@@ -76,3 +76,17 @@ AI-first 至少通过以下指标验证：
 - 人类可读性不得成为结构化协议字段臃肿或不稳定的理由。
 - CLI、REPL 和 MCP 不得产生不同执行语义。
 - 所有架构决策同时遵守 ADR-0001 的执行边界。
+
+## 2026-12-05 修订
+
+ADR-0007 makes the Human REPL a first-class Fish-class interactive shell in
+`0.3.0`. The AI-first order above continues to govern the Captured profile used
+by structured requests, JSON, stdio and MCP.
+
+The HumanTerminal profile may use terminal-native process execution, streaming
+output, job control and interactive timeout semantics. These differences must
+not change authoritative structured results or cause the machine profile to
+inherit terminal behavior.
+
+“CLI, REPL and MCP have one semantic engine” continues to mean one command
+language and one execution model, not one I/O policy for every frontend.

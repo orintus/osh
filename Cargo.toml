@@ -1,31 +1,31 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/oshell-protocol",
-    "crates/oshell-parser",
-    "crates/oshell-engine",
-    "crates/oshell-primitives",
-    "crates/oshell-runtime",
-    "crates/oshell-mcp",
-    "crates/oshell-cli",
+    "crates/osh-protocol",
+    "crates/osh-parser",
+    "crates/osh-engine",
+    "crates/osh-primitives",
+    "crates/osh-runtime",
+    "crates/osh-mcp",
+    "crates/osh-cli",
 ]
 
 [workspace.package]
-version = "0.2.0-alpha.4"
+version = "0.3.0-alpha.1"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"
 authors = ["Orintus.ai <contact@orintus.ai>"]
-description = "An AI-native universal shell engine built for LLMs"
+description = "An AI-native shell with a first-class human terminal"
 
 [workspace.dependencies]
 # 内部模块引用
-oshell-protocol = { path = "crates/oshell-protocol" }
-oshell-parser = { path = "crates/oshell-parser" }
-oshell-engine = { path = "crates/oshell-engine" }
-oshell-primitives = { path = "crates/oshell-primitives" }
-oshell-runtime = { path = "crates/oshell-runtime" }
-oshell-mcp = { path = "crates/oshell-mcp" }
+osh-protocol = { path = "crates/osh-protocol" }
+osh-parser = { path = "crates/osh-parser" }
+osh-engine = { path = "crates/osh-engine" }
+osh-primitives = { path = "crates/osh-primitives" }
+osh-runtime = { path = "crates/osh-runtime" }
+osh-mcp = { path = "crates/osh-mcp" }
 
 # 核心异步与系统底层库
 tokio = { version = "1", features = ["full"] }

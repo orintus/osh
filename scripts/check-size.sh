@@ -4,9 +4,9 @@ set -eu
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_root"
 
-binary=${1:-target/release/oshell}
-warn_bytes=${OSHELL_SIZE_WARN_BYTES:-9961472}
-max_bytes=${OSHELL_SIZE_MAX_BYTES:-10485760}
+binary=${1:-target/release/osh}
+warn_bytes=${OSH_SIZE_WARN_BYTES:-9961472}
+max_bytes=${OSH_SIZE_MAX_BYTES:-10485760}
 
 if [ ! -f "$binary" ]; then
   printf 'binary not found: %s\n' "$binary" >&2

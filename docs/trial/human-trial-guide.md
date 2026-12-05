@@ -1,40 +1,40 @@
-# Oshell Human Trial Guide
+# Osh Human Trial Guide
 
 ## Before installation
 
 - This is `0.2.0-alpha.4`, not a complete Bash replacement.
 - Trial platform: macOS. Linux support is continuously built and tested.
-- Do not use Oshell as root or for irreversible system administration.
+- Do not use Osh as root or for irreversible system administration.
 
 ## Install
 
 ```sh
 ./scripts/install-local.sh
-~/.local/bin/oshell doctor
+~/.local/bin/osh doctor
 ```
 
-If `~/.local/bin` is not in `PATH`, add it explicitly. Oshell does not edit
+If `~/.local/bin` is not in `PATH`, add it explicitly. Osh does not edit
 shell startup files.
 
 ## Start
 
 ```sh
-oshell
+osh
 ```
 
 Run one command:
 
 ```sh
-oshell -c 'printf "hello\n"'
+osh -c 'printf "hello\n"'
 ```
 
 Run an interactive terminal program:
 
 ```sh
-oshell --tty -c 'less README.md'
+osh -c 'less README.md'
 ```
 
-From the REPL, `tty <command>` launches a terminal program.
+From the REPL, external commands connect directly to the terminal.
 
 ## Trial flow
 

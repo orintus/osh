@@ -5,18 +5,18 @@
 
 ## 背景
 
-Oshell 是面向 AI Agent 和自动化程序的通用执行内核。它需要覆盖 Bash 的
+Osh 是面向 AI Agent 和自动化程序的通用执行内核。它需要覆盖 Bash 的
 非交互工作能力，同时解决传统 Shell 对模型不友好的转义、输出噪声、交互
 阻塞和缺少结构化结果等问题。
 
-Oshell 本身不承担模型推理或 Agent 编排。上游 Agent Harness 或自动化进程
+Osh 本身不承担模型推理或 Agent 编排。上游 Agent Harness 或自动化进程
 可以把它作为独立二进制依赖，通过长期驻留会话调用。
 
 ## 决策
 
 ### 1. 双模式、单内核
 
-Oshell 提供两类执行模式：
+Osh 提供两类执行模式：
 
 - 结构化操作协议：高频文件、搜索、进程和事务操作使用 schema-bound
   强类型请求、原生值和无转义多行字段。该模式直接构造 Execution IR，
@@ -61,24 +61,24 @@ Engine 的权威结果是有版本的结构化对象。JSON、交互 REPL 和 MC
 
 ### 4. 有状态执行入口
 
-Oshell 提供以下入口：
+Osh 提供以下入口：
 
-- `oshell -c '<SOURCE>'`：最重要的文本入口，按 POSIX 兼容语义执行一次性
+- `osh -c '<SOURCE>'`：最重要的文本入口，按 POSIX 兼容语义执行一次性
   命令并创建临时 session。
 - 结构化协议入口：通过 `serve --stdio` 或后续明确设计的一次性结构化
   请求入口接收 schema-bound 请求，不经过 POSIX parser。
-- `oshell`：交互式 REPL，使用同一语言前端和 Engine。
-- `oshell serve --stdio`：长期驻留会话，按行收发版本化 JSON。原生二进制
+- `osh`：交互式 REPL，使用同一语言前端和 Engine。
+- `osh serve --stdio`：长期驻留会话，按行收发版本化 JSON。原生二进制
   消费者优先使用此入口。
-- `oshell --mcp`：MCP 适配器，映射到相同 Engine 和 Session。
+- `osh --mcp`：MCP 适配器，映射到相同 Engine 和 Session。
 
 `serve --stdio` 是二进制集成权威入口；MCP 不是内部执行协议。
 
 ### 5. 双安全配置，同一执行内核
 
-Oshell 提供两种安全配置：
+Osh 提供两种安全配置：
 
-- `local`：本地 `oshell` 和 `oshell -c` 默认接近 Bash 的当前用户权限语义，
+- `local`：本地 `osh` 和 `osh -c` 默认接近 Bash 的当前用户权限语义，
   允许访问当前用户本来可以访问的工作目录、网络和外部程序。
 - `managed`：自动化、受限运行和嵌入式消费者显式声明 workspace root、
   capability、网络权限、资源上限和审批策略；未授权能力失败关闭。
@@ -89,7 +89,7 @@ Oshell 提供两种安全配置：
 
 ### 6. 交互能力必须显式启用
 
-Oshell 支持 PTY 和依赖终端输入的程序，包括分页器、TUI 和密码提示。但
+Osh 支持 PTY 和依赖终端输入的程序，包括分页器、TUI 和密码提示。但
 结构化执行与自动化请求默认使用管道和受控 stdin，不继承调用者的终端。
 
 - 本地人类入口可以自动继承 TTY。
@@ -101,11 +101,11 @@ Oshell 支持 PTY 和依赖终端输入的程序，包括分页器、TUI 和密�
 
 ### 7. 显式事务、自动记账
 
-Oshell 不在每个命令前自动创建事务。只有 `tx.begin` 才开启事务边界。
+Osh 不在每个命令前自动创建事务。只有 `tx.begin` 才开启事务边界。
 
 - 活动事务内，`fs.patch`、事务支持的 `fs.write` 等原生写操作自动登记旧值
   和变更，不要求调用者逐个声明。
-- 外部命令既可能写工作区也可以写任意外部位置，Oshell 不执行任意外部进程后
+- 外部命令既可能写工作区也可以写任意外部位置，Osh 不执行任意外部进程后
   伪造“全量可回滚”。
 - 外部命令只有在请求中明确声明影响路径时，才由 Engine 在执行前登记这些
   路径；无法证明作用域时必须返回警告或拒绝进入事务。
@@ -161,7 +161,7 @@ serve --stdio
 
 ## 约束
 
-- Oshell 不依赖模型 SDK，不实现 Agent 循环。
+- Osh 不依赖模型 SDK，不实现 Agent 循环。
 - 生产路径禁止调用 `sh`、`bash` 或等价 Shell。
 - MCP、CLI 和 REPL 不得各自实现命令语义。
 - 所有设计决策遵守 ADR-0002 的 AI-first 优先级。

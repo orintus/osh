@@ -31,3 +31,7 @@ expanding the Bash compatibility surface.
 - `0.2.0-beta.1` release artifacts build from a clean checkout.
 - Existing Alpha.4 protocol and MCP tools remain compatible.
 - macOS and Linux release binaries remain at or below `10 MiB`.
+
+The Fish-class daily Human Shell is not part of this milestone. It starts after
+the Beta baseline and is tracked in
+[human-shell-0.3.md](human-shell-0.3.md).
