@@ -78,9 +78,12 @@ the Execution IR:
   - `fs.read`: line-numbered, token-budgeted file reading with smart truncation.
   - `fs.patch`: exact context patching with actionable mismatch diagnostics.
   - `code.search`: `.gitignore`-aware structured codebase search.
-  - `process.*`: process inspection and management.
-  - `tx.begin` / `tx.rollback`: scoped file snapshots and recovery.
-- `cd` / `pwd` / `export`: native session state management.
+  - `output.read` / `output.tail`: bounded reads from full output artifacts.
+  - `tx.begin` / `tx.commit` / `tx.rollback`: scoped native-write snapshots and
+    recovery.
+- `cd` / `pwd` / `export` / `unset`: native session state management.
+
+Process management and deletion/move primitives are outside Alpha.1.
 
 ### Mode 2: POSIX Compatibility Layer
 
@@ -107,8 +110,9 @@ terminal text.
 
 External commands are resolved to an executable and argv, then spawned directly
 through the OS process API. The engine provides an anti-hang watchdog, process
-group cleanup, ANSI sanitization, and bounded output while preserving the exit
-status and child stdout/stderr in a structured result.
+group cleanup, and bounded output while preserving the exit status and child
+stdout/stderr in a structured result. ANSI/CR sanitization and interactive-input
+preflight are future work; Alpha.1 relies on explicit PTY mode and timeouts.
 
 Security has two selectable profiles backed by the same engine:
 
@@ -123,26 +127,29 @@ non-interactive managed session fails closed and never upgrades implicitly.
 
 Oshell never loads `.bashrc`, `.profile`, `.zshrc`, or plugin startup files
 implicitly. `local` inherits the caller environment; `managed` uses an explicit
-allowlist plus schema-validated overrides. Initialization scripts run only when
-explicitly requested, preserving deterministic AI behavior.
+allowlist plus schema-validated overrides. Explicit initialization-script
+execution is not implemented in Alpha.1.
 
 Interactive programs are supported through an explicitly requested PTY. Local
 human entry may inherit the terminal automatically; structured and automated
-requests default to pipes and controlled stdin. A command that requires
-interaction without a PTY fails with `interactive_required` instead of hanging.
+requests default to pipes and controlled stdin. Commands must be bounded by a
+timeout when interaction is not explicitly requested.
 
 Transactions are explicit: only `tx.begin` creates a rollback boundary. Inside
 an active transaction, transaction-aware native writes are journaled
-automatically. External commands are included only when their affected paths
-are declared; Oshell must report undeclared side effects as not rollbackable
-rather than pretending a full-workspace snapshot exists.
+automatically. External command side effects are not rollbackable in Alpha.1;
+affected-path declarations are future work.
 
 The Bash capability and verification scope is tracked in
 [bash-capability-matrix.md](docs/compatibility/bash-capability-matrix.md).
 
-### Current implementation status
+### Alpha.1 frozen implementation status
 
-Implemented in the first vertical slice:
+`0.2.0-alpha.1` is frozen. The executable behavior, protocol v1, and capability
+matrix describe this tag. Test evidence is maintained in
+[the Alpha roadmap](docs/roadmap/human-trial-alpha.md#8-验收证据).
+
+Implemented:
 
 - Versioned protocol request/result v1 and a shared command IR.
 - `oshell-engine` session and execution lifecycle.
@@ -153,7 +160,7 @@ Implemented in the first vertical slice:
 - `code.search` with regex, `.gitignore`, glob filtering and bounded context.
 - `fs.patch` with unique exact edits, optional SHA-256 validation, permission
   preservation and same-directory atomic replacement.
-- Persistent `cd`, `pwd`, and `export` builtins shared by POSIX text and
+- Persistent `cd`, `pwd`, `export`, and `unset` builtins shared by POSIX text and
   structured requests.
 - Session-level `local`/`managed` policies with workspace paths and explicit
   read/write/execute capabilities.
@@ -164,17 +171,19 @@ Implemented in the first vertical slice:
 - Interactive REPL with history, multiline input, Ctrl-C/Ctrl-D, environment
   expansion, globbing, local command substitution and basic `if/for/while`.
 - Explicit PTY execution through `--tty` and the REPL `tty` command.
-- `oshell doctor`, detailed build information, local installation script and
-  macOS/Linux CI workflow.
+- `oshell doctor` with config, policy, PATH, temporary-directory, PTY, and
+  dependency checks; detailed build information and local installation.
 - Explicit `tx.begin`/`tx.commit`/`tx.rollback`, with automatic snapshots for
   native `fs.patch` writes.
 - Full oversized stdout/stderr artifacts with `output.read` and `output.tail`.
 - Basic `if`, `for`, and `while`, including loop iteration limits.
 - Structured builtin results include a machine-readable `data` field.
+- Stable CLI and execution error codes plus actionable hints.
 - `oshell serve --stdio` newline-delimited JSON with a persistent in-process
   session; malformed requests and command failures return errors without
   terminating the server.
-- Rust-native parsing for one simple command with quotes and simple escapes.
+- Rust-native parsing for supported simple and compound command forms with
+  quotes and escapes.
 - Multi-stage pipelines using direct OS pipes.
 - Typed `mode:"pipeline"` requests for one read-only primitive followed by one
   or more external commands.
@@ -183,28 +192,31 @@ Implemented in the first vertical slice:
 - Timeout handling with cleanup of every process group in the pipeline.
 - Bounded stdout/stderr capture with head/tail truncation statistics.
 - `oshell -c '<SOURCE>'` human output, `--json`, and exit-code propagation.
+- REPL startup status with Alpha version, policy profile, cwd, and limits.
+- Cross-platform REPL and PTY tests, including Ctrl-C cancellation and process
+  group cleanup.
 - Architecture tests preventing reverse crate dependencies and production
   system-shell spawning.
 
-Not yet implemented:
+Not implemented or explicitly excluded from Alpha.1:
 
-- MCP and interactive REPL.
-- Process, deletion, move and transaction typed primitives.
+- MCP, desktop UI, Windows, and an OS-level sandbox.
+- `process.*`, deletion, move, and non-transaction native writes.
 - Primitive file redirection, multiple primitive stages, `fs.patch` pipelines,
   and external-command-to-primitive streaming.
 - Builtin execution inside pipelines or redirected builtin output.
-- Variable expansion, globbing, general fd duplication beyond `2>&1`, heredoc
-  expansion, loops and functions.
-- Explicit PTY support.
-- Full output spill artifacts.
+- Arithmetic and `test` expressions, functions, arrays, aliases, `case`,
+  `until`, subshells/grouping, and job control.
+- General fd duplication beyond `2>&1`, heredoc expansion, and `<<-`.
+- ANSI/CR sanitization and `interactive_required` preflight.
+- stdio cancellation requests, concurrent requests, and event streams.
 
 ---
 
 ## 4. Planned Repository Structure (Cargo Workspace)
 
-The current checkout is an early scaffold. The target dependency boundaries and
-planned modules are documented in the architecture reference; modules are added
-only with behavior and tests.
+The current checkout implements the frozen Alpha.1 slice. The tree below also
+shows planned modules; target-only files are not evidence of implementation.
 
 ```text
 oshell/
@@ -328,12 +340,13 @@ stdout/stderr, truncation state, session effects, errors and hints.
   }
 }
 ```
-* **`hint` (Self-Healing Mechanism)**: Populated automatically on failure or timeout (e.g., `"Process hung waiting for interactive input. Re-run with non-interactive flags such as -y or --force."`).
+* **`hint` (Self-Healing Mechanism)**: Every failure receives an actionable
+  hint, either specific to the operation or from a stable default mapping.
 
 Exit semantics have two layers. `oshell -c` preserves external command exit
 codes `0–255` and maps signals to `128 + signal`. Structured results add stable
 Oshell error categories. Parser, policy, and timeout failures use distinct
-Oshell codes; a failed command never terminates a long-lived stdio/MCP server.
+Oshell codes; a failed command never terminates a long-lived stdio server.
 
 Transport rules:
 
@@ -343,36 +356,33 @@ Transport rules:
   they bypass the POSIX parser and directly construct the Execution IR.
 - `oshell`: interactive REPL using the same parser and engine.
 - `oshell serve --stdio`: long-lived newline-delimited protocol for native
-  consumers; it supports request ids, cancellation and explicit session
-  lifecycle.
-- `oshell --mcp`: MCP adapter over the same engine.
+  consumers. Alpha.1 supports request ids and a persistent session; wire-level
+  cancellation, concurrency, events, and MCP are future work.
 - Raw child output must never share the structured protocol stream.
 
 ---
 
 ## 7. Development Roadmap (Incremental Milestones)
 
-The first human-trial gate is defined in
-[human-trial-alpha.md](docs/roadmap/human-trial-alpha.md): a controlled
-macOS Alpha that can be installed, used interactively and for real coding tasks,
-and recovered from failures. It explicitly excludes full Bash scripting parity,
-job control, MCP, Windows and OS-level sandboxing.
+The `0.2.0-alpha.1` human-trial gate is frozen and documented in
+[human-trial-alpha.md](docs/roadmap/human-trial-alpha.md). It covers direct
+execution, sessions, structured primitives, the required POSIX subset, REPL/PTY,
+diagnostics, failure recovery, and a completed human trial.
 
-1. **Vertical Slice 1**: Freeze protocol/result v1; implement `oshell -c`,
-   temporary and persistent sessions, and direct simple-command execution
-   without a shell.
-2. **Execution Core**: Add the minimal `serve --stdio` loop, output
-   sanitization, timeouts/cancellation, anti-hang detection, process-group
-   cleanup, and stable exit/error mapping.
-3. **Composition**: Add POSIX pipelines, redirections, `Value`/`Bytes` adapters,
-   and mixed structured/external execution.
-4. **AI Primitives**: Implement `fs.read`, `fs.patch`, `code.search`,
-   `process.*`, and `tx.begin`/`tx.rollback`.
-5. **Compatibility Expansion**: Progressively add expansion, control flow,
-   functions and remaining non-interactive Bash capabilities tracked by the
-   conformance matrix.
-6. **Universal Integration**: Add MCP and interactive REPL adapters, then build
-   the conformance and end-to-end suites.
+Future work starts in `0.2.0-alpha.2` or later:
+
+1. **Correctness from trial evidence**: Prioritize concrete failures or
+   friction observed in additional human trials.
+2. **Terminal and process completion**: Add ANSI/CR sanitization,
+   `interactive_required` preflight, and richer process controls.
+3. **Protocol completion**: Add wire-level cancellation, bounded concurrency,
+   and ordered events without creating a second engine.
+4. **Primitive expansion**: Add stdin-aware primitives, process/deletion/move
+   operations, and declared external side-effect transactions.
+5. **Compatibility expansion**: Add functions, arrays, `case`, `until`,
+   subshells, and remaining matrix items based on demonstrated value.
+6. **Universal integration**: Add MCP and platform extensions after protocol v1
+   boundaries are versioned for the new milestone.
 
 ---
 

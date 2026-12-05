@@ -5,9 +5,10 @@ debugging. It combines schema-bound structured operations with a Rust-native
 POSIX frontend, lowering both into one execution engine without invoking
 `sh` or `bash` at runtime.
 
-> **Status: early alpha (`0.2.0-alpha.1`).** Oshell is not yet a complete Bash
-> replacement or a production-ready operating-system sandbox. Interfaces may
-> change while the execution model and compatibility suite are being stabilized.
+> **Status: frozen early alpha (`0.2.0-alpha.1`, 2026-12-05).** Oshell is not
+> yet a complete Bash replacement or a production-ready operating-system
+> sandbox. The Alpha.1 protocol and behavior are frozen; behavior changes move
+> to a later version.
 
 ## Why Oshell
 
@@ -191,6 +192,8 @@ arbitrary side effects from external programs are not automatically rollbackable
 - Windows is not supported.
 - Oshell is not a complete POSIX or Bash implementation.
 - Functions, arrays, aliases, job control, and startup scripts are not supported.
+- `process.*`, deletion/move primitives, MCP, and stdio request cancellation are
+  not implemented.
 - Generic file-descriptor duplication beyond `2>&1` is not supported.
 - Heredocs are literal; variable expansion and `<<-` are not supported.
 - MCP, a desktop UI, package signing, and automatic updates are outside this Alpha.
@@ -210,6 +213,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --release -p oshell-cli --bin oshell
 ```
+
+`cargo test --workspace` runs 70 tests and intentionally leaves the 7
+end-to-end Alpha scenarios for the acceptance gate below.
 
 Run the complete re-playable Alpha acceptance gate:
 
