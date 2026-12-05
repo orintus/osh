@@ -16,6 +16,10 @@ pub enum CliError {
     CurrentDirectory(#[source] io::Error),
     #[error(transparent)]
     Session(#[from] oshell_engine::session::SessionError),
+    #[error("session service error: {0}")]
+    SessionManager(#[from] oshell_engine::SessionManagerError),
+    #[error("MCP service error: {0}")]
+    Mcp(#[from] oshell_mcp::McpError),
     #[error("failed to write result: {0}")]
     Output(#[source] io::Error),
     #[error("failed to read request: {0}")]
@@ -37,7 +41,12 @@ impl CliError {
             | Self::ManagedWorkspaceRootRequired
             | Self::ServeRequiresStdio
             | Self::InvalidArguments(_) => 2,
-            Self::CurrentDirectory(_) | Self::Session(_) | Self::Output(_) | Self::Json(_) => 1,
+            Self::CurrentDirectory(_)
+            | Self::Session(_)
+            | Self::SessionManager(_)
+            | Self::Mcp(_)
+            | Self::Output(_)
+            | Self::Json(_) => 1,
             Self::Input(_) | Self::Repl(_) => 1,
         }
     }
@@ -51,6 +60,8 @@ impl CliError {
             Self::ServeRequiresStdio => "serve_requires_stdio",
             Self::CurrentDirectory(_) => "current_directory_unavailable",
             Self::Session(_) => "session_error",
+            Self::SessionManager(_) => "session_service_error",
+            Self::Mcp(_) => "mcp_error",
             Self::Output(_) => "output_error",
             Self::Input(_) => "input_error",
             Self::Repl(_) => "repl_error",
@@ -70,6 +81,8 @@ impl CliError {
             Self::ServeRequiresStdio => "run `oshell serve --stdio`",
             Self::CurrentDirectory(_) => "run from an accessible directory or pass `--cwd`",
             Self::Session(_) => "verify the workspace, cwd, and requested capabilities",
+            Self::SessionManager(_) => "refresh the session list or create a new session",
+            Self::Mcp(_) => "run `oshell doctor` and verify MCP stdio framing",
             Self::Output(_) | Self::Input(_) => "check terminal and pipe availability",
             Self::Repl(_) => "run `oshell doctor` and verify terminal support",
             Self::Json(_) => "retry without `--json` to inspect the human-readable error",

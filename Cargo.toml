@@ -6,11 +6,12 @@ members = [
     "crates/oshell-engine",
     "crates/oshell-primitives",
     "crates/oshell-runtime",
+    "crates/oshell-mcp",
     "crates/oshell-cli",
 ]
 
 [workspace.package]
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.4"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"
@@ -24,6 +25,7 @@ oshell-parser = { path = "crates/oshell-parser" }
 oshell-engine = { path = "crates/oshell-engine" }
 oshell-primitives = { path = "crates/oshell-primitives" }
 oshell-runtime = { path = "crates/oshell-runtime" }
+oshell-mcp = { path = "crates/oshell-mcp" }
 
 # 核心异步与系统底层库
 tokio = { version = "1", features = ["full"] }
@@ -32,6 +34,8 @@ os_pipe = "1"
 portable-pty = "0.9"
 rustyline = "19"
 crossterm = "0.29"
+rmcp = { version = "3.12.1", features = ["server", "transport-io"] }
+schemars = "1.2"
 
 # 命令行与序列化
 clap = { version = "4", features = ["derive"] }

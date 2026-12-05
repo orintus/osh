@@ -5,10 +5,9 @@ debugging. It combines schema-bound structured operations with a Rust-native
 POSIX frontend, lowering both into one execution engine without invoking
 `sh` or `bash` at runtime.
 
-> **Status: frozen early alpha (`0.2.0-alpha.1`, 2026-12-05).** Oshell is not
-> yet a complete Bash replacement or a production-ready operating-system
-> sandbox. The Alpha.1 protocol and behavior are frozen; behavior changes move
-> to a later version.
+> **Status: frozen early alpha (`0.2.0-alpha.4`, 2026-12-05).** Oshell is not yet a
+> complete Bash replacement or production-ready operating-system sandbox.
+> Alpha.4 includes session/process lifecycle, protocol v2, and MCP stdio.
 
 ## Why Oshell
 
@@ -56,7 +55,10 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
   explicit transaction rollback.
 - Managed workspace boundaries and read/write/execute capabilities.
 - Explicit PTY execution for pagers, editors, and terminal programs.
-- Newline-delimited JSON serving through `oshell serve --stdio`.
+- Protocol v2 stdio serving with explicit sessions, cancellation, bounded
+  concurrency, and lifecycle events.
+- Oshell-owned process inspection and termination through opaque handles.
+- MCP `2026-07-28` tools over stdio through `oshell --mcp`.
 - Bounded stdout/stderr capture with truncation metadata and full artifacts.
 
 The exact compatibility status is tracked in the
@@ -118,6 +120,12 @@ Run an interactive terminal program:
 target/debug/oshell --tty -c 'less README.md'
 ```
 
+Start the MCP stdio server:
+
+```sh
+target/debug/oshell --mcp
+```
+
 Install to `~/.local/bin`:
 
 ```sh
@@ -143,14 +151,17 @@ Fatal CLI errors have stable machine-readable codes and actionable hints. With
 
 ## Structured requests
 
-Structured requests can be sent to the long-lived stdio server. Each request
-and response is one JSON object on its own line.
+Protocol v2 requests can be sent to the long-lived stdio server. Create a
+session before executing requests:
 
 ```sh
 printf '%s\n' \
-  '{"id":"read","request":{"mode":"structured","operation":{"op":"fs_read","path":"Cargo.toml","max_lines":20}}}' \
+  '{"protocol_version":2,"type":"request","id":"create","method":"session.create","params":{}}' \
   | target/debug/oshell serve --stdio
 ```
+
+Protocol v1 clients receive `unsupported_protocol_version`; see the
+[v2 protocol ADR](docs/adr/0004-protocol-v2.md).
 
 Typed operations currently include:
 
@@ -192,8 +203,8 @@ arbitrary side effects from external programs are not automatically rollbackable
 - Windows is not supported.
 - Oshell is not a complete POSIX or Bash implementation.
 - Functions, arrays, aliases, job control, and startup scripts are not supported.
-- `process.*`, deletion/move primitives, MCP, and stdio request cancellation are
-  not implemented.
+- Deletion/move primitives, Streamable HTTP MCP, MCP resources/prompts/sampling,
+  and stdout/stderr chunk streaming are not implemented.
 - Generic file-descriptor duplication beyond `2>&1` is not supported.
 - Heredocs are literal; variable expansion and `<<-` are not supported.
 - MCP, a desktop UI, package signing, and automatic updates are outside this Alpha.
@@ -214,8 +225,9 @@ cargo test --workspace
 cargo build --release -p oshell-cli --bin oshell
 ```
 
-`cargo test --workspace` runs 70 tests and intentionally leaves the 7
-end-to-end Alpha scenarios for the acceptance gate below.
+`cargo test --workspace` runs the unit, architecture, protocol-v2, MCP, and CLI
+integration suites. The 7 human Alpha scenarios intentionally run only through
+the acceptance gate below.
 
 Run the complete re-playable Alpha acceptance gate:
 
@@ -241,6 +253,7 @@ avoid consuming limited macOS runner capacity during routine development.
 - [Architecture](docs/architecture/dual-mode-shell-engine.md)
 - [AI-first decision order](docs/adr/0002-ai-first-decision-order.md)
 - [Roadmap](docs/roadmap/human-trial-alpha.md)
+- [Session/Protocol/MCP roadmap](docs/roadmap/session-protocol-mcp.md)
 - [Human trial guide](docs/trial/human-trial-guide.md)
 - [Known limitations](docs/trial/known-limitations.md)
 - [Bash compatibility](docs/compatibility/bash-capability-matrix.md)

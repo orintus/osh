@@ -22,7 +22,7 @@ fn reports_detailed_build_and_doctor_information() {
     let version = oshell(["--version"]);
     assert!(version.status.success());
     let version = String::from_utf8(version.stdout).expect("version output");
-    assert!(version.contains("0.2.0-alpha.1"));
+    assert!(version.contains(env!("CARGO_PKG_VERSION")));
     assert!(version.contains("target:"));
     assert!(version.contains("profile:"));
 
@@ -65,7 +65,10 @@ fn repl_accepts_commands_and_exits() {
 
     assert!(success, "{output}");
     assert!(
-        output.contains("Oshell 0.2.0-alpha.1 (early alpha)"),
+        output.contains(&format!(
+            "Oshell {} (early alpha)",
+            env!("CARGO_PKG_VERSION")
+        )),
         "{output}"
     );
     assert!(output.contains("profile: local"), "{output}");
@@ -87,7 +90,7 @@ fn emits_a_versioned_structured_result() {
 
     assert!(output.status.success());
     let result: Value = serde_json::from_slice(&output.stdout).expect("structured result");
-    assert_eq!(result["protocol_version"], 1);
+    assert_eq!(result["protocol_version"], 2);
     assert_eq!(result["ok"], true);
     assert_eq!(result["exit_code"], 0);
     assert_eq!(result["stdout"]["text"], "hello");
@@ -223,21 +226,32 @@ fn expands_environment_values_defaults_and_unset() {
     {
         let mut stdin = child.stdin.take().expect("server stdin");
         stdin
-            .write_all(
-                b"{\"id\":\"export\",\"request\":{\"mode\":\"posix\",\"source\":\"export NAME='hello world'\"}}\n\
-                  {\"id\":\"expanded\",\"request\":{\"mode\":\"posix\",\"source\":\"printf '<%s>\\\\n' \\\"$NAME\\\" ${MISSING:-fallback}\"}}\n\
-                  {\"id\":\"unset\",\"request\":{\"mode\":\"posix\",\"source\":\"unset NAME\"}}\n\
-                  {\"id\":\"empty\",\"request\":{\"mode\":\"posix\",\"source\":\"printf '<%s>\\\\n' \\\"$NAME\\\"\"}}\n",
-            )
+            .write_all(&v2_input(&[
+                (
+                    "export",
+                    serde_json::json!({"mode": "posix", "source": "export NAME='hello world'"}),
+                ),
+                (
+                    "expanded",
+                    serde_json::json!({
+                        "mode": "posix",
+                        "source": "printf '<%s>\\n' \"$NAME\" ${MISSING:-fallback}"
+                    }),
+                ),
+                (
+                    "unset",
+                    serde_json::json!({"mode": "posix", "source": "unset NAME"}),
+                ),
+                (
+                    "empty",
+                    serde_json::json!({"mode": "posix", "source": "printf '<%s>\\n' \"$NAME\""}),
+                ),
+            ]))
             .expect("write expansion requests");
     }
     let output = child.wait_with_output().expect("wait for expansion server");
     assert!(output.status.success());
-    let values = String::from_utf8(output.stdout)
-        .expect("UTF-8 responses")
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("response JSON"))
-        .collect::<Vec<_>>();
+    let values = v2_responses(&output.stdout);
     assert_eq!(
         values[1]["result"]["stdout"]["text"],
         "<hello world>\n<fallback>\n"
@@ -468,34 +482,55 @@ fn stdio_server_keeps_running_after_command_and_request_errors() {
         .expect("start oshell serve");
     {
         let mut stdin = child.stdin.take().expect("server stdin");
+        let mut lines = v2_message_lines(&[
+            (
+                "one",
+                serde_json::json!({"mode": "posix", "source": "printf first"}),
+            ),
+            (
+                "two",
+                serde_json::json!({"mode": "posix", "source": "false"}),
+            ),
+            (
+                "three",
+                serde_json::json!({"mode": "posix", "source": "printf third"}),
+            ),
+        ]);
+        lines.insert(3, "not-json".to_owned());
         stdin
-            .write_all(
-                b"{\"id\":\"one\",\"request\":{\"mode\":\"posix\",\"source\":\"printf first\"}}\n\
-                  {\"id\":\"two\",\"request\":{\"mode\":\"posix\",\"source\":\"false\"}}\n\
-                  not-json\n\
-                  {\"id\":\"three\",\"request\":{\"mode\":\"posix\",\"source\":\"printf third\"}}\n",
-            )
+            .write_all(format!("{}\n", lines.join("\n")).as_bytes())
             .expect("write requests");
     }
     let output = child.wait_with_output().expect("wait for server");
 
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
-    let responses = String::from_utf8(output.stdout).expect("UTF-8 responses");
-    let lines = responses.lines().collect::<Vec<_>>();
-    assert_eq!(lines.len(), 4);
+    let values = v2_responses(&output.stdout);
+    assert_eq!(values.len(), 4);
 
-    let first: Value = serde_json::from_str(lines[0]).expect("first response");
+    let first = values
+        .iter()
+        .find(|value| value["id"] == "one")
+        .expect("first response");
     assert_eq!(first["id"], "one");
     assert_eq!(first["result"]["stdout"]["text"], "first");
 
-    let second: Value = serde_json::from_str(lines[1]).expect("second response");
+    let second = values
+        .iter()
+        .find(|value| value["id"] == "two")
+        .expect("second response");
     assert_eq!(second["result"]["exit_code"], 1);
 
-    let malformed: Value = serde_json::from_str(lines[2]).expect("malformed response");
+    let malformed = values
+        .iter()
+        .find(|value| value["type"] == "error" && value.get("id").is_none())
+        .expect("malformed response");
     assert_eq!(malformed["error"]["code"], "invalid_request");
 
-    let third: Value = serde_json::from_str(lines[3]).expect("third response");
+    let third = values
+        .iter()
+        .find(|value| value["id"] == "three")
+        .expect("third response");
     assert_eq!(third["id"], "three");
     assert_eq!(third["result"]["stdout"]["text"], "third");
 }
@@ -519,14 +554,41 @@ fn structured_and_posix_builtins_share_one_persistent_session() {
     {
         let mut stdin = child.stdin.take().expect("server stdin");
         stdin
-            .write_all(
-                b"{\"id\":\"cd\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"cd\",\"path\":\"sub\"}}}\n\
-                  {\"id\":\"pwd\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"pwd\"}}}\n\
-                  {\"id\":\"posix-export\",\"request\":{\"mode\":\"posix\",\"source\":\"export MODE=test\"}}\n\
-                  {\"id\":\"structured-export\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"export\",\"key\":\"OTHER\",\"value\":\"value\"}}}\n\
-                  {\"id\":\"read-env\",\"request\":{\"mode\":\"posix\",\"source\":\"printenv MODE\"}}\n\
-                  {\"id\":\"read-cwd\",\"request\":{\"mode\":\"posix\",\"source\":\"/bin/pwd\"}}\n",
-            )
+            .write_all(&v2_input(&[
+                (
+                    "cd",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {"op": "cd", "path": "sub"}
+                    }),
+                ),
+                (
+                    "pwd",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {"op": "pwd"}
+                    }),
+                ),
+                (
+                    "posix-export",
+                    serde_json::json!({"mode": "posix", "source": "export MODE=test"}),
+                ),
+                (
+                    "structured-export",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {"op": "export", "key": "OTHER", "value": "value"}
+                    }),
+                ),
+                (
+                    "read-env",
+                    serde_json::json!({"mode": "posix", "source": "printenv MODE"}),
+                ),
+                (
+                    "read-cwd",
+                    serde_json::json!({"mode": "posix", "source": "/bin/pwd"}),
+                ),
+            ]))
             .expect("write session requests");
     }
     let output = child.wait_with_output().expect("wait for server");
@@ -537,11 +599,7 @@ fn structured_and_posix_builtins_share_one_persistent_session() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let responses = String::from_utf8(output.stdout).expect("UTF-8 responses");
-    let values = responses
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("response JSON"))
-        .collect::<Vec<_>>();
+    let values = v2_responses(&output.stdout);
     assert_eq!(values.len(), 6);
 
     assert_eq!(
@@ -587,12 +645,51 @@ fn structured_primitives_read_search_and_patch_files() {
     {
         let mut stdin = child.stdin.take().expect("server stdin");
         stdin
-            .write_all(
-                b"{\"id\":\"read\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"fs_read\",\"path\":\"main.rs\",\"start_line\":2,\"max_lines\":1}}}\n\
-                  {\"id\":\"search\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"code_search\",\"pattern\":\"needle\",\"path\":\".\",\"glob\":\"*.rs\",\"context_lines\":0}}}\n\
-                  {\"id\":\"patch\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"fs_patch\",\"path\":\"main.rs\",\"edits\":[{\"old_text\":\"needle\",\"new_text\":\"renamed\"}]}}}\n\
-                  {\"id\":\"reread\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"fs_read\",\"path\":\"main.rs\"}}}\n",
-            )
+            .write_all(&v2_input(&[
+                (
+                    "read",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {
+                            "op": "fs_read",
+                            "path": "main.rs",
+                            "start_line": 2,
+                            "max_lines": 1
+                        }
+                    }),
+                ),
+                (
+                    "search",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {
+                            "op": "code_search",
+                            "pattern": "needle",
+                            "path": ".",
+                            "glob": "*.rs",
+                            "context_lines": 0
+                        }
+                    }),
+                ),
+                (
+                    "patch",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {
+                            "op": "fs_patch",
+                            "path": "main.rs",
+                            "edits": [{"old_text": "needle", "new_text": "renamed"}]
+                        }
+                    }),
+                ),
+                (
+                    "reread",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {"op": "fs_read", "path": "main.rs"}
+                    }),
+                ),
+            ]))
             .expect("write primitive requests");
     }
     let output = child.wait_with_output().expect("wait for server");
@@ -603,11 +700,7 @@ fn structured_primitives_read_search_and_patch_files() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let values = String::from_utf8(output.stdout)
-        .expect("UTF-8 responses")
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("response JSON"))
-        .collect::<Vec<_>>();
+    let values = v2_responses(&output.stdout);
     assert_eq!(values.len(), 4);
 
     assert_eq!(values[0]["result"]["data"]["text"], "    let needle = 1;\n");
@@ -642,26 +735,60 @@ fn transaction_rolls_back_native_patch_automatically() {
     {
         let mut stdin = child.stdin.take().expect("server stdin");
         stdin
-            .write_all(
-                b"{\"id\":\"begin\",\"request\":{\"mode\":\"posix\",\"source\":\"tx.begin\"}}\n\
-                  {\"id\":\"patch\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"fs_patch\",\"path\":\"data.txt\",\"edits\":[{\"old_text\":\"before\",\"new_text\":\"after\"}]}}}\n\
-                  {\"id\":\"rollback\",\"request\":{\"mode\":\"posix\",\"source\":\"tx.rollback\"}}\n\
-                  {\"id\":\"read\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"fs_read\",\"path\":\"data.txt\"}}}\n\
-                  {\"id\":\"begin-commit\",\"request\":{\"mode\":\"posix\",\"source\":\"tx.begin\"}}\n\
-                  {\"id\":\"patch-commit\",\"request\":{\"mode\":\"structured\",\"operation\":{\"op\":\"fs_patch\",\"path\":\"data.txt\",\"edits\":[{\"old_text\":\"before\",\"new_text\":\"after\"}]}}}\n\
-                  {\"id\":\"commit\",\"request\":{\"mode\":\"posix\",\"source\":\"tx.commit\"}}\n",
-            )
+            .write_all(&v2_input(&[
+                (
+                    "begin",
+                    serde_json::json!({"mode": "posix", "source": "tx.begin"}),
+                ),
+                (
+                    "patch",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {
+                            "op": "fs_patch",
+                            "path": "data.txt",
+                            "edits": [{"old_text": "before", "new_text": "after"}]
+                        }
+                    }),
+                ),
+                (
+                    "rollback",
+                    serde_json::json!({"mode": "posix", "source": "tx.rollback"}),
+                ),
+                (
+                    "read",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {"op": "fs_read", "path": "data.txt"}
+                    }),
+                ),
+                (
+                    "begin-commit",
+                    serde_json::json!({"mode": "posix", "source": "tx.begin"}),
+                ),
+                (
+                    "patch-commit",
+                    serde_json::json!({
+                        "mode": "structured",
+                        "operation": {
+                            "op": "fs_patch",
+                            "path": "data.txt",
+                            "edits": [{"old_text": "before", "new_text": "after"}]
+                        }
+                    }),
+                ),
+                (
+                    "commit",
+                    serde_json::json!({"mode": "posix", "source": "tx.commit"}),
+                ),
+            ]))
             .expect("write transaction requests");
     }
     let output = child
         .wait_with_output()
         .expect("wait for transaction server");
     assert!(output.status.success());
-    let values = String::from_utf8(output.stdout)
-        .expect("UTF-8 responses")
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("response JSON"))
-        .collect::<Vec<_>>();
+    let values = v2_responses(&output.stdout);
     assert_eq!(values.len(), 7);
 
     assert_eq!(values[0]["result"]["data"]["transaction"], "active");
@@ -705,12 +832,74 @@ fn mixed_pipelines_feed_primitive_bytes_into_external_commands() {
     {
         let mut stdin = child.stdin.take().expect("server stdin");
         stdin
-            .write_all(
-                b"{\"id\":\"read-head\",\"request\":{\"mode\":\"pipeline\",\"stages\":[{\"type\":\"primitive\",\"operation\":{\"op\":\"fs_read\",\"path\":\"input.txt\",\"max_lines\":2}},{\"type\":\"external\",\"executable\":\"head\",\"arguments\":[\"-n\",\"1\"]},{\"type\":\"external\",\"executable\":\"tr\",\"arguments\":[\"-d\",\"\\n\"]}]}}\n\
-                  {\"id\":\"search-count\",\"request\":{\"mode\":\"pipeline\",\"stages\":[{\"type\":\"primitive\",\"operation\":{\"op\":\"code_search\",\"pattern\":\"needle\",\"path\":\".\",\"glob\":\"*.rs\"}},{\"type\":\"external\",\"executable\":\"wc\",\"arguments\":[\"-l\"]}]}}\n\
-                  {\"id\":\"reject-patch\",\"request\":{\"mode\":\"pipeline\",\"stages\":[{\"type\":\"primitive\",\"operation\":{\"op\":\"fs_patch\",\"path\":\"input.txt\",\"edits\":[{\"old_text\":\"alpha\",\"new_text\":\"changed\"}]}},{\"type\":\"external\",\"executable\":\"cat\"}]}}\n\
-                  {\"id\":\"reject-reverse\",\"request\":{\"mode\":\"pipeline\",\"stages\":[{\"type\":\"external\",\"executable\":\"cat\",\"arguments\":[\"input.txt\"]},{\"type\":\"primitive\",\"operation\":{\"op\":\"fs_read\",\"path\":\"input.txt\"}}]}}\n",
-            )
+            .write_all(&v2_input(&[
+                (
+                    "read-head",
+                    serde_json::json!({
+                        "mode": "pipeline",
+                        "stages": [
+                            {
+                                "type": "primitive",
+                                "operation": {"op": "fs_read", "path": "input.txt", "max_lines": 2}
+                            },
+                            {"type": "external", "executable": "head", "arguments": ["-n", "1"]},
+                            {"type": "external", "executable": "tr", "arguments": ["-d", "\n"]}
+                        ]
+                    }),
+                ),
+                (
+                    "search-count",
+                    serde_json::json!({
+                        "mode": "pipeline",
+                        "stages": [
+                            {
+                                "type": "primitive",
+                                "operation": {
+                                    "op": "code_search",
+                                    "pattern": "needle",
+                                    "path": ".",
+                                    "glob": "*.rs"
+                                }
+                            },
+                            {"type": "external", "executable": "wc", "arguments": ["-l"]}
+                        ]
+                    }),
+                ),
+                (
+                    "reject-patch",
+                    serde_json::json!({
+                        "mode": "pipeline",
+                        "stages": [
+                            {
+                                "type": "primitive",
+                                "operation": {
+                                    "op": "fs_patch",
+                                    "path": "input.txt",
+                                    "edits": [{"old_text": "alpha", "new_text": "changed"}]
+                                }
+                            },
+                            {"type": "external", "executable": "cat"}
+                        ]
+                    }),
+                ),
+                (
+                    "reject-reverse",
+                    serde_json::json!({
+                        "mode": "pipeline",
+                        "stages": [
+                            {
+                                "type": "external",
+                                "executable": "cat",
+                                "arguments": ["input.txt"]
+                            },
+                            {
+                                "type": "primitive",
+                                "operation": {"op": "fs_read", "path": "input.txt"}
+                            }
+                        ]
+                    }),
+                ),
+            ]))
             .expect("write mixed pipeline requests");
     }
     let output = child.wait_with_output().expect("wait for server");
@@ -721,11 +910,7 @@ fn mixed_pipelines_feed_primitive_bytes_into_external_commands() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let values = String::from_utf8(output.stdout)
-        .expect("UTF-8 responses")
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("response JSON"))
-        .collect::<Vec<_>>();
+    let values = v2_responses(&output.stdout);
     assert_eq!(values.len(), 4);
 
     assert_eq!(values[0]["result"]["stdout"]["text"], "alpha");
@@ -792,17 +977,21 @@ fn managed_primitives_and_redirections_cannot_escape_workspace() {
         .expect("start managed oshell serve");
     {
         let mut stdin = child.stdin.take().expect("server stdin");
-        let request = format!(
-            "{{\"id\":\"escape-read\",\"request\":{{\"mode\":\"structured\",\"operation\":{{\"op\":\"fs_read\",\"path\":\"../outside-{}.txt\"}}}}}}\n",
-            std::process::id()
-        );
-        stdin
-            .write_all(request.as_bytes())
-            .expect("write managed request");
+        let request = v2_input(&[(
+            "escape-read",
+            serde_json::json!({
+                "mode": "structured",
+                "operation": {
+                    "op": "fs_read",
+                    "path": format!("../outside-{}.txt", std::process::id())
+                }
+            }),
+        )]);
+        stdin.write_all(&request).expect("write managed request");
     }
     let output = child.wait_with_output().expect("wait for managed server");
-    let response: Value =
-        serde_json::from_slice(output.stdout.as_slice()).expect("managed response");
+    let responses = v2_responses(&output.stdout);
+    let response = &responses[0];
     assert_eq!(
         response["result"]["failure"]["code"],
         "path_outside_workspace"
@@ -819,6 +1008,46 @@ fn managed_primitives_and_redirections_cannot_escape_workspace() {
     let redirect_result: Value = serde_json::from_slice(&redirect.stdout).expect("redirect result");
     assert_eq!(redirect_result["failure"]["code"], "path_outside_workspace");
     let _ = fs::remove_file(outside);
+}
+
+fn v2_message_lines(requests: &[(&str, Value)]) -> Vec<String> {
+    let mut lines = vec![
+        serde_json::json!({
+            "protocol_version": 2,
+            "type": "request",
+            "id": "create",
+            "method": "session.create",
+            "params": {}
+        })
+        .to_string(),
+    ];
+    lines.extend(requests.iter().map(|(id, request)| {
+        serde_json::json!({
+            "protocol_version": 2,
+            "type": "request",
+            "id": id,
+            "method": "execute",
+            "params": {
+                "session_id": "session-1",
+                "request": request
+            }
+        })
+        .to_string()
+    }));
+    lines
+}
+
+fn v2_input(requests: &[(&str, Value)]) -> Vec<u8> {
+    format!("{}\n", v2_message_lines(requests).join("\n")).into_bytes()
+}
+
+fn v2_responses(output: &[u8]) -> Vec<Value> {
+    String::from_utf8(output.to_vec())
+        .expect("UTF-8 responses")
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("response JSON"))
+        .filter(|frame| frame["type"] != "event" && frame["id"] != "create")
+        .collect()
 }
 
 fn oshell<const N: usize>(arguments: [&str; N]) -> std::process::Output {

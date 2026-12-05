@@ -13,6 +13,7 @@ oshell-parser.workspace = true
 serde_json.workspace = true
 glob.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

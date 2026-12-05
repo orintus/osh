@@ -15,6 +15,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ProcessOperation;
+
 /// 一次待执行程序。
 ///
 /// 当前版本只包含一个管道；后续控制流会增加顺序、条件和循环等程序结构。
@@ -157,6 +159,7 @@ pub enum SessionOperation {
 pub enum StructuredOperation {
     Session(SessionOperation),
     Primitive(PrimitiveInvocation),
+    Process(ProcessOperation),
 }
 
 /// 不经过 Shell 字符串解析的原生操作。

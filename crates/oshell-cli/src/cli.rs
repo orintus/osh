@@ -62,6 +62,14 @@ pub struct Cli {
     #[arg(long, default_value_t = 10_000)]
     pub max_loop_iterations: usize,
 
+    /// Maximum number of requests executing across all stdio sessions.
+    #[arg(long, global = true, default_value_t = 8)]
+    pub max_concurrent_requests: usize,
+
+    /// Serve MCP tools over stdio.
+    #[arg(long, conflicts_with = "command")]
+    pub mcp: bool,
+
     #[command(subcommand)]
     pub action: Option<Action>,
 }

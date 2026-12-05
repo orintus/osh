@@ -11,10 +11,14 @@ live in the root `Cargo.toml`; `rust-toolchain.toml` pins the compiler.
   interpretation.
 - `crates/oshell-primitives/` and `oshell-runtime/`: filesystem operations,
   process/PTY adapters, sanitization, and guards.
-- `crates/oshell-cli/`: the `oshell` binary, REPL, and MCP server.
+- `crates/oshell-mcp/`: the `rmcp` stdio adapter over the shared session manager
+  and engine.
+- `crates/oshell-cli/`: the `oshell` binary, REPL, protocol-v2 stdio server, and
+  MCP composition root.
 
 `PROJECT_CONTEXT.md` defines the target architecture and roadmap. The current
-tree is an early scaffold, so not every documented module exists yet. `.zed/`
+tree implements the Alpha.4 session/process, protocol-v2, and MCP slice; target
+modules that do not exist remain explicitly documented as future work. `.zed/`
 contains ignored local editor configuration.
 
 Before architectural changes, read `docs/adr/` and

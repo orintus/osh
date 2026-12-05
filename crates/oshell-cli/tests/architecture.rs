@@ -51,9 +51,18 @@ fn workspace_dependencies_follow_architectural_layers() {
             BTreeSet::from(["oshell-protocol".to_owned()]),
         ),
         (
+            "oshell-mcp".to_owned(),
+            BTreeSet::from([
+                "oshell-engine".to_owned(),
+                "oshell-protocol".to_owned(),
+                "oshell-runtime".to_owned(),
+            ]),
+        ),
+        (
             "oshell-cli".to_owned(),
             BTreeSet::from([
                 "oshell-engine".to_owned(),
+                "oshell-mcp".to_owned(),
                 "oshell-parser".to_owned(),
                 "oshell-primitives".to_owned(),
                 "oshell-protocol".to_owned(),

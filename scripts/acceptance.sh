@@ -20,6 +20,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --quiet
 cargo build --release -p oshell-cli --bin oshell
+expected_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
 printf '%s\n' '== six-scenario acceptance and resource stress =='
 iteration=1
@@ -32,7 +33,7 @@ while [ "$iteration" -le 10 ]; do
 
   version=$("$oshell_binary" --version)
   case "$version" in
-    *"0.2.0-alpha.1"*) ;;
+    *"$expected_version"*) ;;
     *)
       printf 'unexpected version output:\n%s\n' "$version" >&2
       exit 1
@@ -52,7 +53,15 @@ while [ "$iteration" -le 10 ]; do
     cargo test -p oshell-cli --test human_alpha_acceptance --quiet -- \
       --ignored --test-threads=1 --nocapture
 
+  OSHELL_ACCEPTANCE_BIN="$oshell_binary" \
+    cargo test -p oshell-cli --test protocol_v2 --quiet -- \
+      --test-threads=1 --nocapture
+
+  OSHELL_ACCEPTANCE_BIN="$oshell_binary" \
+    cargo test -p oshell-cli --test mcp --quiet -- \
+      --test-threads=1 --nocapture
+
   iteration=$((iteration + 1))
 done
 
-printf '%s\n' 'Acceptance completed: quality gates, 6 scenarios x 10, and 100-command resource stress.'
+printf '%s\n' 'Acceptance completed: quality gates, lifecycle/protocol/MCP conformance, 6 scenarios x 10, and 100-command stress.'

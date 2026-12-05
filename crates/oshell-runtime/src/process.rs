@@ -4,7 +4,10 @@ use std::{
     io::{IsTerminal, Read, Write},
     path::{Path, PathBuf},
     process::{ExitStatus, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -15,8 +18,8 @@ use crossterm::{
 use os_pipe::{PipeReader, pipe};
 use oshell_protocol::{
     BoxFuture, CommandIoMode, ExecutionFailure, FileRedirect, OutputArtifact, OutputCapture,
-    OutputLimits, ProcessOutput, ProcessRunError, ProcessRunner, ProcessSpec, StageCommand,
-    StageRedirects,
+    OutputLimits, ProcessOutput, ProcessRunError, ProcessRunner, ProcessSpec, RequestId, SessionId,
+    StageCommand, StageRedirects,
 };
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::{
@@ -27,18 +30,35 @@ use tokio::{
 
 use sha2::{Digest, Sha256};
 
+use crate::ProcessRegistry;
+
 static ARTIFACT_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Debug, Default)]
-pub struct NativeProcessRunner;
+#[derive(Debug, Clone, Default)]
+pub struct NativeProcessRunner {
+    registry: Option<Arc<ProcessRegistry>>,
+}
 
-impl ProcessRunner for NativeProcessRunner {
-    fn run(&self, spec: ProcessSpec) -> BoxFuture<'_, Result<ProcessOutput, ProcessRunError>> {
-        Box::pin(async move { run_native(spec).await })
+impl NativeProcessRunner {
+    #[must_use]
+    pub fn with_registry(registry: Arc<ProcessRegistry>) -> Self {
+        Self {
+            registry: Some(registry),
+        }
     }
 }
 
-async fn run_native(spec: ProcessSpec) -> Result<ProcessOutput, ProcessRunError> {
+impl ProcessRunner for NativeProcessRunner {
+    fn run(&self, spec: ProcessSpec) -> BoxFuture<'_, Result<ProcessOutput, ProcessRunError>> {
+        let registry = self.registry.clone();
+        Box::pin(async move { run_native(spec, registry).await })
+    }
+}
+
+async fn run_native(
+    spec: ProcessSpec,
+    registry: Option<Arc<ProcessRegistry>>,
+) -> Result<ProcessOutput, ProcessRunError> {
     if spec.timeout_ms == 0 {
         return Err(ProcessRunError::Spawn(
             "timeout_ms must be greater than zero".to_owned(),
@@ -50,11 +70,12 @@ async fn run_native(spec: ProcessSpec) -> Result<ProcessOutput, ProcessRunError>
         ));
     }
     if spec.io_mode == CommandIoMode::Pty {
-        return tokio::task::spawn_blocking(move || run_pty(spec))
+        return tokio::task::spawn_blocking(move || run_pty(spec, registry))
             .await
             .map_err(|error| ProcessRunError::Io(error.to_string()))?;
     }
 
+    let registered = RegisteredProcesses::new(registry, spec.request_id.clone());
     let started = Instant::now();
     let limits = OutputLimits::from_max_bytes(spec.output_limit_bytes);
     let artifact_dir = spec.artifact_dir.clone();
@@ -143,6 +164,13 @@ async fn run_native(spec: ProcessSpec) -> Result<ProcessOutput, ProcessRunError>
                 )));
             }
         };
+        registered.register(
+            child
+                .id()
+                .ok_or_else(|| ProcessRunError::Io("spawned process has no id".to_owned()))?,
+            &spec.session_id,
+            &invocation.executable,
+        );
 
         if !stage.redirects.stderr_to_stdout
             && let Some(stderr) = child.stderr.take()
@@ -286,7 +314,10 @@ async fn run_native(spec: ProcessSpec) -> Result<ProcessOutput, ProcessRunError>
     })
 }
 
-fn run_pty(spec: ProcessSpec) -> Result<ProcessOutput, ProcessRunError> {
+fn run_pty(
+    spec: ProcessSpec,
+    registry: Option<Arc<ProcessRegistry>>,
+) -> Result<ProcessOutput, ProcessRunError> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err(ProcessRunError::Spawn(
             "PTY mode requires an interactive terminal".to_owned(),
@@ -335,6 +366,14 @@ fn run_pty(spec: ProcessSpec) -> Result<ProcessOutput, ProcessRunError> {
         .slave
         .spawn_command(command)
         .map_err(|error| ProcessRunError::Spawn(error.to_string()))?;
+    let registered = RegisteredProcesses::new(registry, spec.request_id.clone());
+    registered.register(
+        child
+            .process_id()
+            .ok_or_else(|| ProcessRunError::Io("spawned PTY process has no id".to_owned()))?,
+        &spec.session_id,
+        &invocation.executable,
+    );
     drop(pair.slave);
     let mut reader = pair
         .master
@@ -424,6 +463,39 @@ fn run_pty(spec: ProcessSpec) -> Result<ProcessOutput, ProcessRunError> {
         failure,
         hint: None,
     })
+}
+
+struct RegisteredProcesses {
+    registry: Option<Arc<ProcessRegistry>>,
+    request_id: RequestId,
+}
+
+impl RegisteredProcesses {
+    fn new(registry: Option<Arc<ProcessRegistry>>, request_id: RequestId) -> Self {
+        Self {
+            registry,
+            request_id,
+        }
+    }
+
+    fn register(&self, pid: u32, session_id: &SessionId, executable: &str) {
+        if let Some(registry) = &self.registry {
+            registry.register(
+                session_id.clone(),
+                self.request_id.clone(),
+                pid,
+                executable.to_owned(),
+            );
+        }
+    }
+}
+
+impl Drop for RegisteredProcesses {
+    fn drop(&mut self) {
+        if let Some(registry) = &self.registry {
+            registry.unregister_request(&self.request_id);
+        }
+    }
 }
 
 fn encode_key(code: KeyCode, modifiers: KeyModifiers) -> Vec<u8> {
@@ -973,12 +1045,12 @@ mod tests {
 
         use oshell_protocol::{
             Cancellation, CommandInvocation, CommandIoMode, CommandStage, Pipeline, ProcessRunner,
-            ProcessSpec, StageCommand, StageRedirects,
+            ProcessSpec, RequestId, SessionId, StageCommand, StageRedirects,
         };
         use std::time::Duration;
 
         let cancellation = Cancellation::new();
-        let runner = super::NativeProcessRunner;
+        let runner = super::NativeProcessRunner::default();
         let task = runner.run(ProcessSpec {
             pipeline: Pipeline {
                 stages: vec![CommandStage {
@@ -989,6 +1061,8 @@ mod tests {
                     redirects: StageRedirects::default(),
                 }],
             },
+            session_id: SessionId::new("test-session"),
+            request_id: RequestId::new("test-request"),
             cwd: std::env::current_dir().expect("cwd"),
             environment: BTreeMap::new(),
             inherit_environment: true,

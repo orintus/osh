@@ -1,6 +1,6 @@
 # Bash 非交互能力矩阵
 
-本矩阵是 `0.2.0-alpha.1` 冻结范围的能力状态源。Bash 是参考实现和测试基准，
+本矩阵是 `0.2.0-alpha.4` 当前范围的能力状态源。Bash 是参考实现和测试基准，
 不是生产运行时依赖。
 
 冻结状态、验收记录和真人试用结果以
@@ -71,14 +71,18 @@
 | 原生文件事务 | 否 | 完成 | `tx.begin`/`tx.commit`/`tx.rollback` 自动覆盖 `fs.patch` |
 | 外部命令副作用事务 | 否 | 未开始 | 不声明或不回滚外部程序副作用 |
 | local/managed policy | Shell 原生权限 | 部分 | workspace 与 capability 边界已实现；审批和 OS 沙箱未实现 |
-| 结构化结果与自纠错 | 否 | 完成 | 协议 v1、稳定错误 code 和可执行 hint 已冻结 |
+| 会话生命周期 | 否 | 完成 | 每 session FIFO、跨 session bounded concurrency、close/cancel 清理 |
+| Oshell-owned 进程控制 | Shell 部分能力 | 完成 | opaque handle 的 list/inspect/kill；不接受任意 PID |
+| 结构化结果与自纠错 | 否 | 完成 | 协议 v2、稳定错误 code 和可执行 hint |
+| stdio 生命周期事件 | 否 | 完成 | accepted/started/finished/cancelled、process 和 session 事件 |
+| MCP 工具接口 | 否 | 超过 | `rmcp` stdio、专用强 schema tools，复用同一 Engine |
 
-## Alpha.1 明确排除
+## Alpha.4 明确排除
 
 - 函数、数组、关联数组、别名和启动脚本。
 - 作业控制、后台进程和通用 fd 操作。
 - 进程替换、brace expansion 和高级参数展开。
-- MCP、桌面 UI、Windows 和签名自动更新。
+- 桌面 UI、Windows、MCP Streamable HTTP/resources/prompts/sampling 和签名自动更新。
 - OS 级强制文件系统或网络沙箱。
 - 外部命令副作用的自动事务回滚。
 

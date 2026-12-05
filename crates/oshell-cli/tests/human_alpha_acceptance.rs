@@ -563,6 +563,7 @@ struct ServerSession {
     stdin: Option<ChildStdin>,
     responses: Receiver<Option<String>>,
     reader: Option<JoinHandle<()>>,
+    session_id: Option<oshell_protocol::SessionId>,
 }
 
 impl ServerSession {
@@ -603,12 +604,27 @@ impl ServerSession {
             }
             let _ = sender.send(None);
         });
-        Self {
+        let mut session = Self {
             child: Some(child),
             stdin: Some(stdin),
             responses,
             reader: Some(reader),
-        }
+            session_id: None,
+        };
+        let create = json!({
+            "protocol_version": 2,
+            "type": "request",
+            "id": "session-create",
+            "method": "session.create",
+            "params": {}
+        });
+        session.send_line(&create.to_string());
+        let response = session.receive_matching(Some("session-create"));
+        let session_id = response["result"]["session_id"]
+            .as_str()
+            .expect("created session id");
+        session.session_id = Some(oshell_protocol::SessionId::new(session_id));
+        session
     }
 
     fn pid(&self) -> u32 {
@@ -616,16 +632,25 @@ impl ServerSession {
     }
 
     fn request(&mut self, id: &str, request: Value) -> Value {
-        let envelope = json!({"id": id, "request": request});
+        let envelope = json!({
+            "protocol_version": 2,
+            "type": "request",
+            "id": id,
+            "method": "execute",
+            "params": {
+                "session_id": self.session_id.as_ref().expect("session id"),
+                "request": request
+            }
+        });
         self.send_line(&envelope.to_string());
-        let response = self.receive();
+        let response = self.receive_matching(Some(id));
         assert_eq!(response["id"], id, "{response:#}");
         response
     }
 
     fn raw_request(&mut self, source: &str) -> Value {
         self.send_line(source);
-        self.receive()
+        self.receive_matching(None)
     }
 
     fn send_line(&mut self, line: &str) {
@@ -637,13 +662,24 @@ impl ServerSession {
         stdin.flush().expect("flush server request");
     }
 
-    fn receive(&self) -> Value {
-        let line = self
-            .responses
-            .recv_timeout(REQUEST_TIMEOUT)
-            .expect("server response before timeout")
-            .expect("server stdout remained open");
-        serde_json::from_str(&line).expect("parse server response")
+    fn receive_matching(&self, expected_id: Option<&str>) -> Value {
+        loop {
+            let line = self
+                .responses
+                .recv_timeout(REQUEST_TIMEOUT)
+                .expect("server response before timeout")
+                .expect("server stdout remained open");
+            let response: Value = serde_json::from_str(&line).expect("parse server response");
+            if response["type"] == "event" {
+                continue;
+            }
+            if let Some(expected_id) = expected_id
+                && response["id"] != expected_id
+            {
+                continue;
+            }
+            return response;
+        }
     }
 
     fn finish(mut self) -> ExitStatus {

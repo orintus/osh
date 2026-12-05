@@ -1,4 +1,7 @@
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use oshell_parser::parse_posix;
 use oshell_protocol::{
@@ -16,14 +19,15 @@ use crate::{
     expand::expand_variables,
 };
 
-pub struct Engine<'a> {
-    process_runner: &'a dyn ProcessRunner,
-    primitive_runner: Option<&'a dyn PrimitiveRunner>,
+#[derive(Clone)]
+pub struct Engine {
+    process_runner: Arc<dyn ProcessRunner>,
+    primitive_runner: Option<Arc<dyn PrimitiveRunner>>,
 }
 
-impl<'a> Engine<'a> {
+impl Engine {
     #[must_use]
-    pub fn new(process_runner: &'a dyn ProcessRunner) -> Self {
+    pub fn new(process_runner: Arc<dyn ProcessRunner>) -> Self {
         Self {
             process_runner,
             primitive_runner: None,
@@ -31,7 +35,7 @@ impl<'a> Engine<'a> {
     }
 
     #[must_use]
-    pub fn with_primitives(mut self, primitive_runner: &'a dyn PrimitiveRunner) -> Self {
+    pub fn with_primitives(mut self, primitive_runner: Arc<dyn PrimitiveRunner>) -> Self {
         self.primitive_runner = Some(primitive_runner);
         self
     }
@@ -78,6 +82,16 @@ impl<'a> Engine<'a> {
                 StructuredOperation::Session(operation) => Program::builtin(operation.clone()),
                 StructuredOperation::Primitive(invocation) => {
                     Program::primitive(invocation.clone())
+                }
+                StructuredOperation::Process(_) => {
+                    return failed_result(
+                        session,
+                        2,
+                        ExecutionFailure::new(
+                            "process_control_requires_service",
+                            "process control must be routed through the session service",
+                        ),
+                    );
                 }
             },
             RequestInput::Pipeline { stages } => Program::pipeline(
@@ -298,7 +312,7 @@ impl<'a> Engine<'a> {
         request: &ExecutionRequest,
         invocation: &PrimitiveInvocation,
     ) -> Result<(std::path::PathBuf, PrimitiveOutput), ExecutionFailure> {
-        let Some(primitive_runner) = self.primitive_runner else {
+        let Some(primitive_runner) = self.primitive_runner.as_ref() else {
             return Err(ExecutionFailure::new(
                 "primitive_runner_unavailable",
                 "no primitive runner is configured",
@@ -340,6 +354,8 @@ impl<'a> Engine<'a> {
         match self.invoke_primitive(session, request, invocation).await {
             Ok((cwd, output)) => ExecutionResult {
                 protocol_version: oshell_protocol::PROTOCOL_VERSION,
+                session_id: Some(session.id().clone()),
+                request_id: Some(request.request_id.clone()),
                 ok: true,
                 exit_code: 0,
                 cwd,
@@ -395,6 +411,8 @@ impl<'a> Engine<'a> {
         environment.extend(request.environment.clone());
         let spec = ProcessSpec {
             pipeline,
+            session_id: session.id().clone(),
+            request_id: request.request_id.clone(),
             cwd: cwd.clone(),
             environment,
             inherit_environment: session.policy().profile() == SecurityProfile::Local,
@@ -416,6 +434,8 @@ impl<'a> Engine<'a> {
                 let ok = output.exit_code == 0 && failure.is_none();
                 ExecutionResult {
                     protocol_version: oshell_protocol::PROTOCOL_VERSION,
+                    session_id: Some(session.id().clone()),
+                    request_id: Some(request.request_id.clone()),
                     ok,
                     exit_code: output.exit_code,
                     cwd,
@@ -735,6 +755,8 @@ fn execute_builtin(
             };
             ExecutionResult {
                 protocol_version: oshell_protocol::PROTOCOL_VERSION,
+                session_id: Some(session.id().clone()),
+                request_id: Some(request.request_id.clone()),
                 ok: true,
                 exit_code: 0,
                 cwd,
@@ -756,6 +778,8 @@ fn failed_result(session: &Session, exit_code: u8, failure: ExecutionFailure) ->
     let hint = failure.hint.clone();
     ExecutionResult {
         protocol_version: oshell_protocol::PROTOCOL_VERSION,
+        session_id: Some(session.id().clone()),
+        request_id: None,
         ok: false,
         exit_code,
         cwd: session.cwd().to_path_buf(),

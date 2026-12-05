@@ -222,63 +222,34 @@ Session 至少拥有：
 stdio 协议需要支持请求 id、取消、并发上限、事件顺序和关闭握手。其版本与
 结构化结果版本分别演进。
 
-当前 v1 最小协议每行一个对象：
+当前 v2 协议每行一个带 `type` 的 JSON 对象。没有隐式 session；客户端先创建
+session，再提交执行请求：
 
 ```json
-{"id":"request-1","request":{"mode":"posix","source":"printf hello"}}
+{"protocol_version":2,"type":"request","id":"create-1","method":"session.create","params":{"cwd":"."}}
+{"protocol_version":2,"type":"request","id":"request-1","method":"execute","params":{"session_id":"session-1","request":{"mode":"posix","source":"printf hello"}}}
 ```
 
-结构化 builtin 使用 schema-bound 操作对象：
+取消请求使用独立 frame：
 
 ```json
-{"id":"request-2","request":{"mode":"structured","operation":{"op":"cd","path":"crates"}}}
+{"protocol_version":2,"type":"cancel","id":"cancel-1","session_id":"session-1","request_id":"request-1"}
 ```
 
-Typed primitive 使用同一 operation 字段：
+响应和生命周期事件可交错，事件由连接级单调 `seq` 排序：
 
 ```json
-{"id":"read","request":{"mode":"structured","operation":{"op":"fs_read","path":"src/main.rs","start_line":1,"max_lines":200}}}
-{"id":"search","request":{"mode":"structured","operation":{"op":"code_search","pattern":"TODO","path":".","glob":"*.rs","context_lines":2}}}
-{"id":"patch","request":{"mode":"structured","operation":{"op":"fs_patch","path":"src/main.rs","edits":[{"old_text":"old","new_text":"new"}]}}}
+{"type":"event","protocol_version":2,"seq":1,"event":"execution.started","session_id":"session-1","request_id":"request-1"}
+{"type":"response","protocol_version":2,"id":"request-1","result":{"protocol_version":2,"ok":true}}
 ```
 
-混合管道使用独立 stage schema：
-
-```json
-{
-  "mode": "pipeline",
-  "stages": [
-    {
-      "type": "primitive",
-      "operation": {"op": "fs_read", "path": "Cargo.toml"}
-    },
-    {
-      "type": "external",
-      "executable": "head",
-      "arguments": ["-n", "20"]
-    }
-  ]
-}
-```
-
-成功响应：
-
-```json
-{"id":"request-1","result":{"protocol_version":1,"ok":true}}
-```
-
-请求无效时返回：
-
-```json
-{"error":{"code":"invalid_request","message":"..."}}
-```
-
-完整 `result` 使用统一结构化结果。当前协议顺序处理请求；取消、并发和事件流
-属于后续扩展，不影响每行封装的稳定边界。
+同一 session 严格 FIFO；不同 session 可在
+`--max-concurrent-requests` 上限内并行。控制请求和 process 操作绕过 mutation
+队列。v1 客户端返回稳定的 `unsupported_protocol_version`；不得静默降级。
 
 ## 8. Session builtins
 
-`cd`、`pwd` 和 `export` 是操作 Session 的原生 builtin。POSIX 文本经过 parser
+`cd`、`pwd`、`export` 和 `unset` 是操作 Session 的原生 builtin。POSIX 文本经过 parser
 和 lowering 后生成 `StageCommand::Builtin`，结构化请求直接生成同一 IR 节点，
 因此两个入口共享相同语义和持久状态。
 
@@ -286,7 +257,6 @@ Typed primitive 使用同一 operation 字段：
 
 - builtin 必须是单个命令，不能进入管道。
 - builtin 暂不支持文件重定向。
-- `export` 只支持 `NAME=VALUE`，暂不支持 `unset`。
 - 结构化结果通过 `data` 返回 cwd 或导出的 key；不返回环境变量值。
 
 ### Typed primitives
@@ -404,18 +374,15 @@ Engine 仍应执行资源上限。
   Parser、权限拒绝、超时等 Oshell 自身失败使用独立稳定码。
 - `serve --stdio` 和 MCP 遇到单次命令失败时返回失败结果，不退出长期服务。
 
-## 13. 实施顺序
+## 13. 实施状态
 
-1. 定义 v1 结构化请求、结果、IR 和错误分类。
-2. 实现 `oshell -c` 所需的临时 session、简单外部命令执行、超时、输出捕获
-   和进程组清理。
-3. 实现 `serve --stdio` 最小闭环。
-4. 接入结构化请求与 POSIX 前端的共享 IR。
-5. 实现只读 Primitive → 外部命令的混合流适配，并继续扩展 stdin-aware
-   Primitive 与重定向。
-6. 实现结构化原语与事务。
-7. 逐步增加 POSIX 展开、控制流、函数和 Bash 能力矩阵项。
-8. 接入 MCP 和交互 REPL，复用已完成内核。
+1. Alpha.1：CLI、REPL、PTY、结构化原语、混合管道和事务。
+2. Alpha.2：Session/Process lifecycle、opaque process handles 和清理链路。
+3. Alpha.3：Protocol v2、取消、跨 session 并发和生命周期事件。
+4. Alpha.4：官方 `rmcp` MCP stdio adapter。
+
+后续切片处理 ANSI/CR 净化、`interactive_required`、更多 Primitive 和 Bash
+兼容项。每个切片必须同时提供协议级、Engine 级和端到端测试。
 
 每个切片必须同时提供协议级、Engine 级和端到端测试。
 

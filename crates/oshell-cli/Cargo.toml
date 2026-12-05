@@ -17,6 +17,7 @@ oshell-parser.workspace = true
 oshell-primitives.workspace = true
 oshell-protocol.workspace = true
 oshell-runtime.workspace = true
+oshell-mcp.workspace = true
 portable-pty.workspace = true
 rustyline.workspace = true
 crossterm.workspace = true
@@ -25,6 +26,9 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+rmcp = { workspace = true, features = ["client"] }
 
 [lints]
 workspace = true

@@ -2,9 +2,9 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Cancellation, PrimitiveInvocation, StructuredOperation};
+use crate::{Cancellation, PrimitiveInvocation, RequestId, StructuredOperation};
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const DEFAULT_TIMEOUT_MS: u64 = 60_000;
 pub const DEFAULT_OUTPUT_LIMIT_BYTES: usize = 64 * 1024;
 
@@ -46,6 +46,8 @@ pub enum CommandIoMode {
 pub struct ExecutionRequest {
     #[serde(default = "protocol_version")]
     pub protocol_version: u32,
+    #[serde(default = "default_request_id")]
+    pub request_id: RequestId,
     #[serde(flatten)]
     pub input: RequestInput,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,6 +69,7 @@ impl ExecutionRequest {
     pub fn posix(source: impl Into<String>) -> Self {
         Self {
             protocol_version: PROTOCOL_VERSION,
+            request_id: RequestId::next(),
             input: RequestInput::Posix {
                 source: source.into(),
             },
@@ -83,6 +86,7 @@ impl ExecutionRequest {
     pub fn structured(operation: StructuredOperation) -> Self {
         Self {
             protocol_version: PROTOCOL_VERSION,
+            request_id: RequestId::next(),
             input: RequestInput::Structured { operation },
             cwd: None,
             environment: BTreeMap::new(),
@@ -129,6 +133,10 @@ const fn default_output_limit_bytes() -> usize {
 
 const fn default_io_mode() -> CommandIoMode {
     CommandIoMode::Pipe
+}
+
+fn default_request_id() -> RequestId {
+    RequestId::next()
 }
 
 #[cfg(test)]

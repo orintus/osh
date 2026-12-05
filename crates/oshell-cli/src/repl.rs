@@ -1,6 +1,7 @@
 use std::{
     io::Write,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use crossterm::{
@@ -29,9 +30,8 @@ pub async fn run(
     let mut session = create_session("repl", cwd, policy)?;
     session.set_max_loop_iterations(max_loop_iterations);
     print_startup(session.cwd(), session.policy());
-    let runner = NativeProcessRunner;
-    let primitives = NativePrimitiveRunner;
-    let engine = Engine::new(&runner).with_primitives(&primitives);
+    let engine = Engine::new(Arc::new(NativeProcessRunner::default()))
+        .with_primitives(Arc::new(NativePrimitiveRunner));
     let history_path = history_path()?;
     if let Some(parent) = history_path.parent() {
         std::fs::create_dir_all(parent).map_err(CliError::Output)?;

@@ -2,13 +2,17 @@ use std::{collections::BTreeMap, future::Future, path::PathBuf, pin::Pin};
 
 use thiserror::Error;
 
-use crate::{Cancellation, CommandIoMode, ExecutionFailure, OutputCapture, Pipeline};
+use crate::{
+    Cancellation, CommandIoMode, ExecutionFailure, OutputCapture, Pipeline, RequestId, SessionId,
+};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessSpec {
     pub pipeline: Pipeline,
+    pub session_id: SessionId,
+    pub request_id: RequestId,
     pub cwd: PathBuf,
     pub environment: BTreeMap<String, String>,
     pub inherit_environment: bool,

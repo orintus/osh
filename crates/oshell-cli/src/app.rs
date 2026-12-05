@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use oshell_engine::Engine;
 use oshell_primitives::NativePrimitiveRunner;
 use oshell_protocol::{Capability, CommandIoMode, ExecutionRequest, SessionPolicy};
@@ -20,6 +22,9 @@ pub async fn run(cli: Cli) -> Result<u8, CliError> {
         return Ok(0);
     }
     if cli.command.is_some() && cli.action.is_some() {
+        return Err(CliError::ConflictingModes);
+    }
+    if cli.mcp && cli.action.is_some() {
         return Err(CliError::ConflictingModes);
     }
     let process_cwd = std::env::current_dir().map_err(CliError::CurrentDirectory)?;
@@ -56,11 +61,23 @@ pub async fn run(cli: Cli) -> Result<u8, CliError> {
                 cli.json,
             ),
             Action::Serve { stdio: true } => {
-                serve_stdio(&session_cwd, policy).await?;
+                serve_stdio(&session_cwd, policy, cli.max_concurrent_requests).await?;
                 Ok(0)
             }
             Action::Serve { stdio: false } => Err(CliError::ServeRequiresStdio),
         };
+    }
+
+    if cli.mcp {
+        let registry = std::sync::Arc::new(oshell_runtime::ProcessRegistry::default());
+        let engine = Engine::new(std::sync::Arc::new(NativeProcessRunner::with_registry(
+            registry.clone(),
+        )))
+        .with_primitives(std::sync::Arc::new(NativePrimitiveRunner));
+        let manager = oshell_engine::SessionManager::new(engine, cli.max_concurrent_requests);
+        let session_id = manager.create(&session_cwd, policy).await?;
+        oshell_mcp::run_stdio(manager, session_id, registry).await?;
+        return Ok(0);
     }
 
     let Some(source) = cli.command else {
@@ -75,9 +92,8 @@ pub async fn run(cli: Cli) -> Result<u8, CliError> {
     };
     let mut session = create_session("local", &session_cwd, policy)?;
     session.set_max_loop_iterations(cli.max_loop_iterations);
-    let runner = NativeProcessRunner;
-    let primitives = NativePrimitiveRunner;
-    let engine = Engine::new(&runner).with_primitives(&primitives);
+    let engine = Engine::new(Arc::new(NativeProcessRunner::default()))
+        .with_primitives(Arc::new(NativePrimitiveRunner));
     let mut request = ExecutionRequest::posix(source);
     request.timeout_ms = cli.timeout_ms;
     request.output_limit_bytes = cli.output_limit_bytes;

@@ -143,11 +143,13 @@ affected-path declarations are future work.
 The Bash capability and verification scope is tracked in
 [bash-capability-matrix.md](docs/compatibility/bash-capability-matrix.md).
 
-### Alpha.1 frozen implementation status
+### Alpha.4 implementation status
 
-`0.2.0-alpha.1` is frozen. The executable behavior, protocol v1, and capability
-matrix describe this tag. Test evidence is maintained in
-[the Alpha roadmap](docs/roadmap/human-trial-alpha.md#8-验收证据).
+`0.2.0-alpha.4` is the cumulative Session/Protocol/MCP milestone. The Alpha.1
+baseline remains documented in
+[human-trial-alpha.md](docs/roadmap/human-trial-alpha.md), while the current
+delivery and evidence are tracked in
+[session-protocol-mcp.md](docs/roadmap/session-protocol-mcp.md).
 
 Implemented:
 
@@ -179,6 +181,13 @@ Implemented:
 - Basic `if`, `for`, and `while`, including loop iteration limits.
 - Structured builtin results include a machine-readable `data` field.
 - Stable CLI and execution error codes plus actionable hints.
+- FIFO per-session execution queues with globally bounded cross-session
+  concurrency.
+- Opaque process handles with `process.list`, `process.inspect`, and
+  `process.kill` scoped to Oshell-owned process groups.
+- Protocol v2 request, cancel, session-control, response, and lifecycle event
+  frames.
+- MCP `2026-07-28` stdio adapter backed by official `rmcp 3.12.1`.
 - `oshell serve --stdio` newline-delimited JSON with a persistent in-process
   session; malformed requests and command failures return errors without
   terminating the server.
@@ -198,10 +207,11 @@ Implemented:
 - Architecture tests preventing reverse crate dependencies and production
   system-shell spawning.
 
-Not implemented or explicitly excluded from Alpha.1:
+Not implemented or explicitly excluded from Alpha.4:
 
-- MCP, desktop UI, Windows, and an OS-level sandbox.
-- `process.*`, deletion, move, and non-transaction native writes.
+- Desktop UI, Windows, MCP resources/prompts/sampling, and stdio MCP transports
+  other than stdio.
+- Deletion, move, and non-transaction native writes.
 - Primitive file redirection, multiple primitive stages, `fs.patch` pipelines,
   and external-command-to-primitive streaming.
 - Builtin execution inside pipelines or redirected builtin output.
@@ -209,7 +219,8 @@ Not implemented or explicitly excluded from Alpha.1:
   `until`, subshells/grouping, and job control.
 - General fd duplication beyond `2>&1`, heredoc expansion, and `<<-`.
 - ANSI/CR sanitization and `interactive_required` preflight.
-- stdio cancellation requests, concurrent requests, and event streams.
+- stdout/stderr chunk streaming; complete output remains in final results and
+  artifacts.
 
 ---
 
@@ -355,34 +366,31 @@ Transport rules:
 - Structured operations: schema-bound requests through a structured transport;
   they bypass the POSIX parser and directly construct the Execution IR.
 - `oshell`: interactive REPL using the same parser and engine.
-- `oshell serve --stdio`: long-lived newline-delimited protocol for native
-  consumers. Alpha.1 supports request ids and a persistent session; wire-level
-  cancellation, concurrency, events, and MCP are future work.
+- `oshell serve --stdio`: protocol v2 newline-delimited JSON with explicit
+  sessions, request cancellation, bounded cross-session concurrency, responses,
+  and ordered lifecycle events. Protocol v1 clients receive
+  `unsupported_protocol_version`.
+- `oshell --mcp`: MCP `2026-07-28` tools over stdio, backed by the same session
+  manager and engine.
 - Raw child output must never share the structured protocol stream.
 
 ---
 
 ## 7. Development Roadmap (Incremental Milestones)
 
-The `0.2.0-alpha.1` human-trial gate is frozen and documented in
-[human-trial-alpha.md](docs/roadmap/human-trial-alpha.md). It covers direct
-execution, sessions, structured primitives, the required POSIX subset, REPL/PTY,
-diagnostics, failure recovery, and a completed human trial.
+The Session/Process, Protocol v2, and MCP sequence is implemented for
+`0.2.0-alpha.4` and tracked in
+[session-protocol-mcp.md](docs/roadmap/session-protocol-mcp.md).
 
-Future work starts in `0.2.0-alpha.2` or later:
+Future work starts with evidence from this milestone:
 
-1. **Correctness from trial evidence**: Prioritize concrete failures or
-   friction observed in additional human trials.
-2. **Terminal and process completion**: Add ANSI/CR sanitization,
-   `interactive_required` preflight, and richer process controls.
-3. **Protocol completion**: Add wire-level cancellation, bounded concurrency,
-   and ordered events without creating a second engine.
-4. **Primitive expansion**: Add stdin-aware primitives, process/deletion/move
-   operations, and declared external side-effect transactions.
-5. **Compatibility expansion**: Add functions, arrays, `case`, `until`,
-   subshells, and remaining matrix items based on demonstrated value.
-6. **Universal integration**: Add MCP and platform extensions after protocol v1
-   boundaries are versioned for the new milestone.
+1. Add ANSI/CR sanitization and `interactive_required` preflight.
+2. Add deletion/move primitives, stdin-aware primitives, and declared external
+   side-effect transactions.
+3. Add functions, arrays, `case`, `until`, subshells, and remaining matrix items
+   based on demonstrated value.
+4. Evaluate OS-level sandboxing and non-stdio MCP transports only after their
+   threat models and consumers are defined.
 
 ---
 

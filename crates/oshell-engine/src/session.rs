@@ -10,14 +10,14 @@ use std::{
 
 use thiserror::Error;
 
-use oshell_protocol::{Capability, SecurityProfile, SessionPolicy};
+use oshell_protocol::{Capability, SecurityProfile, SessionId, SessionPolicy};
 
 static ROLLBACK_COUNTER: AtomicU64 = AtomicU64::new(0);
 static ARTIFACT_SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
-    id: String,
+    id: SessionId,
     cwd: PathBuf,
     environment: BTreeMap<String, String>,
     policy: SessionPolicy,
@@ -28,7 +28,7 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(id: impl Into<String>, cwd: impl AsRef<Path>) -> Result<Self, SessionError> {
+    pub fn new(id: impl Into<SessionId>, cwd: impl AsRef<Path>) -> Result<Self, SessionError> {
         let cwd = cwd.as_ref();
         if !cwd.is_dir() {
             return Err(SessionError::InvalidCwd(cwd.to_path_buf()));
@@ -50,7 +50,7 @@ impl Session {
     }
 
     pub fn with_policy(
-        id: impl Into<String>,
+        id: impl Into<SessionId>,
         cwd: impl AsRef<Path>,
         policy: SessionPolicy,
     ) -> Result<Self, SessionError> {
@@ -82,7 +82,7 @@ impl Session {
     }
 
     #[must_use]
-    pub fn id(&self) -> &str {
+    pub fn id(&self) -> &SessionId {
         &self.id
     }
 
@@ -223,6 +223,10 @@ impl Session {
     #[must_use]
     pub fn artifact_dir(&self) -> &Path {
         &self.artifact_dir
+    }
+
+    pub fn cleanup_artifacts(&self) {
+        let _ = fs::remove_dir_all(&self.artifact_dir);
     }
 
     pub fn require(&self, capability: Capability) -> Result<(), SessionError> {
