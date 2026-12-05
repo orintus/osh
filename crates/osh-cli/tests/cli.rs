@@ -76,6 +76,33 @@ fn repl_accepts_commands_and_exits() {
 }
 
 #[test]
+fn repl_runs_and_waits_for_a_background_job() {
+    let (success, output) = run_in_pty(&[], Some("printf background &\rwait\rexit\r"));
+
+    assert!(success, "{output}");
+    assert!(output.contains("[%1] started"), "{output}");
+    assert!(output.contains("background"), "{output}");
+}
+
+#[test]
+fn repl_reports_running_background_jobs() {
+    let (success, output) = run_in_pty(&[], Some("sleep 1 &\rjobs\rexit\r"));
+
+    assert!(success, "{output}");
+    assert!(output.contains("[%1] started"), "{output}");
+    assert!(output.contains("[%1] Running"), "{output}");
+    assert!(output.contains("sleep 1"), "{output}");
+}
+
+#[test]
+fn repl_kills_a_background_job_by_handle() {
+    let (_, output) = run_in_pty(&[], Some("sleep 10 &\rkill %1\rwait\rexit\r"));
+
+    assert!(output.contains("[%1] sent SIGTERM"), "{output}");
+    assert!(output.contains("143"), "{output}");
+}
+
+#[test]
 fn repl_renders_structured_results_human_readably() {
     let (success, output) = run_in_pty(&[], Some("pwd\rexit\r"));
 
@@ -324,10 +351,13 @@ fn expands_environment_values_defaults_and_unset() {
     assert!(output.status.success());
     let values = v2_responses(&output.stdout);
     assert_eq!(
-        values[1]["result"]["stdout"]["text"],
+        v2_response_by_id(&values, "expanded")["result"]["stdout"]["text"],
         "<hello world>\n<fallback>\n"
     );
-    assert_eq!(values[3]["result"]["stdout"]["text"], "<>\n");
+    assert_eq!(
+        v2_response_by_id(&values, "empty")["result"]["stdout"]["text"],
+        "<>\n"
+    );
 }
 
 #[test]
@@ -674,19 +704,32 @@ fn structured_and_posix_builtins_share_one_persistent_session() {
     assert_eq!(values.len(), 6);
 
     assert_eq!(
-        values[0]["result"]["cwd"],
+        v2_response_by_id(&values, "cd")["result"]["cwd"],
         canonical_subdirectory.to_string_lossy().as_ref()
     );
     assert_eq!(
-        values[1]["result"]["data"]["cwd"],
+        v2_response_by_id(&values, "pwd")["result"]["data"]["cwd"],
         canonical_subdirectory.to_string_lossy().as_ref()
     );
-    assert_eq!(values[2]["result"]["ok"], true);
-    assert_eq!(values[3]["result"]["data"]["key"], "OTHER");
-    assert!(values[3]["result"]["data"].get("value").is_none());
-    assert_eq!(values[4]["result"]["stdout"]["text"], "test\n");
     assert_eq!(
-        values[5]["result"]["stdout"]["text"]
+        v2_response_by_id(&values, "posix-export")["result"]["ok"],
+        true
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "structured-export")["result"]["data"]["key"],
+        "OTHER"
+    );
+    assert!(
+        v2_response_by_id(&values, "structured-export")["result"]["data"]
+            .get("value")
+            .is_none()
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "read-env")["result"]["stdout"]["text"],
+        "test\n"
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "read-cwd")["result"]["stdout"]["text"]
             .as_str()
             .expect("cwd output")
             .trim(),
@@ -774,11 +817,20 @@ fn structured_primitives_read_search_and_patch_files() {
     let values = v2_responses(&output.stdout);
     assert_eq!(values.len(), 4);
 
-    assert_eq!(values[0]["result"]["data"]["text"], "    let needle = 1;\n");
-    assert_eq!(values[1]["result"]["data"]["matches"][0]["path"], "main.rs");
-    assert_eq!(values[2]["result"]["data"]["changed"], true);
+    assert_eq!(
+        v2_response_by_id(&values, "read")["result"]["data"]["text"],
+        "    let needle = 1;\n"
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "search")["result"]["data"]["matches"][0]["path"],
+        "main.rs"
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "patch")["result"]["data"]["changed"],
+        true
+    );
     assert!(
-        values[3]["result"]["data"]["text"]
+        v2_response_by_id(&values, "reread")["result"]["data"]["text"]
             .as_str()
             .expect("reread text")
             .contains("renamed")
@@ -862,17 +914,32 @@ fn transaction_rolls_back_native_patch_automatically() {
     let values = v2_responses(&output.stdout);
     assert_eq!(values.len(), 7);
 
-    assert_eq!(values[0]["result"]["data"]["transaction"], "active");
     assert_eq!(
-        values[0]["result"]["stdout"]["text"],
+        v2_response_by_id(&values, "begin")["result"]["data"]["transaction"],
+        "active"
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "begin")["result"]["stdout"]["text"],
         "transaction active\n"
     );
-    assert_eq!(values[2]["result"]["data"]["transaction"], "rolled_back");
-    assert_eq!(values[2]["result"]["data"]["files"], 1);
-    assert_eq!(values[3]["result"]["data"]["text"], "before\n");
-    assert_eq!(values[6]["result"]["data"]["transaction"], "committed");
     assert_eq!(
-        values[6]["result"]["stdout"]["text"],
+        v2_response_by_id(&values, "rollback")["result"]["data"]["transaction"],
+        "rolled_back"
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "rollback")["result"]["data"]["files"],
+        1
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "read")["result"]["data"]["text"],
+        "before\n"
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "commit")["result"]["data"]["transaction"],
+        "committed"
+    );
+    assert_eq!(
+        v2_response_by_id(&values, "commit")["result"]["stdout"]["text"],
         "committed 1 file(s)\n"
     );
     assert_eq!(
@@ -984,21 +1051,22 @@ fn mixed_pipelines_feed_primitive_bytes_into_external_commands() {
     let values = v2_responses(&output.stdout);
     assert_eq!(values.len(), 4);
 
-    assert_eq!(values[0]["result"]["stdout"]["text"], "alpha");
-    assert!(values[0]["result"].get("data").is_none());
+    let read_head = v2_response_by_id(&values, "read-head");
+    assert_eq!(read_head["result"]["stdout"]["text"], "alpha");
+    assert!(read_head["result"].get("data").is_none());
     assert_eq!(
-        values[1]["result"]["stdout"]["text"]
+        v2_response_by_id(&values, "search-count")["result"]["stdout"]["text"]
             .as_str()
             .expect("count output")
             .trim(),
         "2"
     );
     assert_eq!(
-        values[2]["result"]["failure"]["code"],
+        v2_response_by_id(&values, "reject-patch")["result"]["failure"]["code"],
         "unsupported_command_context"
     );
     assert_eq!(
-        values[3]["result"]["failure"]["code"],
+        v2_response_by_id(&values, "reject-reverse")["result"]["failure"]["code"],
         "unsupported_command_context"
     );
     assert_eq!(
@@ -1119,6 +1187,13 @@ fn v2_responses(output: &[u8]) -> Vec<Value> {
         .map(|line| serde_json::from_str::<Value>(line).expect("response JSON"))
         .filter(|frame| frame["type"] != "event" && frame["id"] != "create")
         .collect()
+}
+
+fn v2_response_by_id<'a>(responses: &'a [Value], id: &str) -> &'a Value {
+    responses
+        .iter()
+        .find(|frame| frame["id"] == id)
+        .unwrap_or_else(|| panic!("missing response `{id}`"))
 }
 
 fn osh<const N: usize>(arguments: [&str; N]) -> std::process::Output {

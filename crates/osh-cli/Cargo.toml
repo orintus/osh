@@ -18,6 +18,7 @@ osh-primitives.workspace = true
 osh-protocol.workspace = true
 osh-runtime.workspace = true
 osh-mcp.workspace = true
+osh-shell.workspace = true
 portable-pty.workspace = true
 rustyline.workspace = true
 crossterm.workspace = true

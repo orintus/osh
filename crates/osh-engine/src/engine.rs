@@ -25,6 +25,11 @@ pub struct Engine {
     primitive_runner: Option<Arc<dyn PrimitiveRunner>>,
 }
 
+enum PreparedPosix {
+    Control(ControlProgram),
+    Program(Program),
+}
+
 impl Engine {
     #[must_use]
     pub fn new(process_runner: Arc<dyn ProcessRunner>) -> Self {
@@ -48,36 +53,15 @@ impl Engine {
         let started = Instant::now();
         let deadline = started + Duration::from_millis(request.timeout_ms.max(1));
         let program = match &request.input {
-            RequestInput::Posix { source } => {
-                if let Some(control) = control::parse(source)
-                    .or_else(|| control::parse_while(source))
-                    .or_else(|| control::parse_for(source))
-                {
+            RequestInput::Posix { source } => match self.prepare_posix(session, source) {
+                Ok(PreparedPosix::Control(control)) => {
                     return Box::pin(self.execute_control(session, request, control)).await;
                 }
-                let expanded = match expand_variables(source, session) {
-                    Ok(expanded) => expanded,
-                    Err(message) => {
-                        return failed_result(
-                            session,
-                            2,
-                            ExecutionFailure::new("expansion_error", message),
-                        );
-                    }
-                };
-                match parse_posix(&expanded) {
-                    Ok(program) => program,
-                    Err(error) => {
-                        return failed_result(
-                            session,
-                            2,
-                            ExecutionFailure::new("parse_error", error.to_string()).with_hint(
-                                "quote literal operators and use a supported command form",
-                            ),
-                        );
-                    }
+                Ok(PreparedPosix::Program(program)) => program,
+                Err(error) => {
+                    return failed_result(session, 2, error);
                 }
-            }
+            },
             RequestInput::Structured { operation } => match operation {
                 StructuredOperation::Session(operation) => Program::builtin(operation.clone()),
                 StructuredOperation::Primitive(invocation) => {
@@ -130,7 +114,41 @@ impl Engine {
                 .with_hint("run the command in the foreground until job control is enabled"),
             );
         }
+        self.execute_program_with_deadline(session, request, program, started, deadline)
+            .await
+    }
 
+    pub fn parse_posix_program(
+        &self,
+        session: &Session,
+        source: &str,
+    ) -> Result<Option<Program>, ExecutionFailure> {
+        match self.prepare_posix(session, source)? {
+            PreparedPosix::Control(_) => Ok(None),
+            PreparedPosix::Program(program) => Ok(Some(program)),
+        }
+    }
+
+    pub async fn execute_program(
+        &self,
+        session: &mut Session,
+        request: &ExecutionRequest,
+        program: Program,
+    ) -> ExecutionResult {
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(request.timeout_ms.max(1));
+        self.execute_program_with_deadline(session, request, program, started, deadline)
+            .await
+    }
+
+    async fn execute_program_with_deadline(
+        &self,
+        session: &mut Session,
+        request: &ExecutionRequest,
+        program: Program,
+        started: Instant,
+        deadline: Instant,
+    ) -> ExecutionResult {
         let mut last_result = None;
         let mut should_run = true;
         let mut previous_success = true;
@@ -176,6 +194,27 @@ impl Engine {
                 ExecutionFailure::new("empty_program", "program contains no statements"),
             )
         })
+    }
+
+    fn prepare_posix(
+        &self,
+        session: &Session,
+        source: &str,
+    ) -> Result<PreparedPosix, ExecutionFailure> {
+        if let Some(control) = control::parse(source)
+            .or_else(|| control::parse_while(source))
+            .or_else(|| control::parse_for(source))
+        {
+            return Ok(PreparedPosix::Control(control));
+        }
+        let expanded = expand_variables(source, session)
+            .map_err(|message| ExecutionFailure::new("expansion_error", message))?;
+        parse_posix(&expanded)
+            .map(PreparedPosix::Program)
+            .map_err(|error| {
+                ExecutionFailure::new("parse_error", error.to_string())
+                    .with_hint("quote literal operators and use a supported command form")
+            })
     }
 
     async fn execute_control(

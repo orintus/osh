@@ -1,6 +1,7 @@
 use std::{
     io::{IsTerminal, Write},
     path::{Path, PathBuf},
+    str::FromStr,
     sync::Arc,
 };
 
@@ -9,11 +10,12 @@ use crossterm::{
     execute,
     terminal::{Clear, ClearType},
 };
-use osh_engine::Engine;
+use osh_engine::{Engine, Session};
 use osh_parser::{is_incomplete, parse_posix};
 use osh_primitives::NativePrimitiveRunner;
-use osh_protocol::{CommandIoMode, ExecutionRequest, SessionPolicy};
-use osh_runtime::NativeProcessRunner;
+use osh_protocol::{CommandIoMode, ExecutionRequest, ExecutionResult, SessionPolicy};
+use osh_runtime::{NativeProcessRunner, ProcessRegistry};
+use osh_shell::{JobId, JobManager, JobState, ProgramSegment, split_program};
 use rustyline::{
     Config, Editor, config::CompletionType, error::ReadlineError, history::FileHistory,
 };
@@ -27,6 +29,13 @@ use crate::{
     tty::{TtyHelper, color_enabled, prompt as render_prompt},
 };
 
+#[derive(Clone, Copy)]
+struct ReplSettings {
+    timeout_ms: u64,
+    output_limit_bytes: usize,
+    color: bool,
+}
+
 pub async fn run(
     cwd: &Path,
     policy: SessionPolicy,
@@ -37,8 +46,12 @@ pub async fn run(
     let mut session = create_session("repl", cwd, policy)?;
     session.set_max_loop_iterations(max_loop_iterations);
     print_startup(session.cwd(), session.policy());
-    let engine = Engine::new(Arc::new(NativeProcessRunner::default()))
-        .with_primitives(Arc::new(NativePrimitiveRunner));
+    let registry = Arc::new(ProcessRegistry::default());
+    let engine = Engine::new(Arc::new(NativeProcessRunner::with_registry(
+        registry.clone(),
+    )))
+    .with_primitives(Arc::new(NativePrimitiveRunner));
+    let jobs = JobManager::with_process_controller(registry);
     let history_path = history_path()?;
     if let Some(parent) = history_path.parent() {
         std::fs::create_dir_all(parent).map_err(CliError::Output)?;
@@ -49,6 +62,11 @@ pub async fn run(
     let mut editor = Editor::<TtyHelper, FileHistory>::with_config(config)
         .map_err(|error| CliError::Repl(error.to_string()))?;
     let color = std::io::stdout().is_terminal() && color_enabled();
+    let settings = ReplSettings {
+        timeout_ms,
+        output_limit_bytes,
+        color,
+    };
     editor.set_helper(Some(TtyHelper::from_session(&session, color)));
     let _ = editor.load_history(&history_path);
     let mut source = String::new();
@@ -87,11 +105,26 @@ pub async fn run(
             continue;
         }
         let _ = editor.add_history_entry(line.as_str());
+        if let Some(exit_code) = run_job_builtin(&jobs, source.trim()).await? {
+            last_exit = exit_code;
+            source.clear();
+            continue;
+        }
         let parsed = parse_posix(&source);
         if let Err(error) = &parsed
             && is_incomplete(error)
         {
             continue;
+        }
+        if let Ok(Some(program)) = engine.parse_posix_program(&session, &source) {
+            let segments = split_program(program);
+            if ProgramSegment::has_background(&segments) {
+                last_exit =
+                    run_program_segments(&engine, &jobs, &mut session, &source, segments, settings)
+                        .await?;
+                source.clear();
+                continue;
+            }
         }
         let terminal_command = parsed.as_ref().is_ok_and(is_terminal_command);
         let mut request = ExecutionRequest::posix(source.clone());
@@ -107,22 +140,196 @@ pub async fn run(
                 .environment
                 .insert("CLICOLOR".to_owned(), "1".to_owned());
         }
-        let cancellation = request.cancellation.clone();
-        let execution = engine.execute(&mut session, &request);
-        tokio::pin!(execution);
-        let result = tokio::select! {
-            result = &mut execution => result,
-            _ = tokio::signal::ctrl_c() => {
-                cancellation.cancel();
-                execution.await
-            }
-        };
+        let result = execute_request(&engine, &mut session, request).await;
         last_exit = result.exit_code;
         write_result(&result, false)?;
         source.clear();
     }
     let _ = editor.save_history(&history_path);
     Ok(last_exit)
+}
+
+async fn execute_request(
+    engine: &Engine,
+    session: &mut Session,
+    request: ExecutionRequest,
+) -> ExecutionResult {
+    let cancellation = request.cancellation.clone();
+    let execution = engine.execute(session, &request);
+    tokio::pin!(execution);
+    tokio::select! {
+        result = &mut execution => result,
+        _ = tokio::signal::ctrl_c() => {
+            cancellation.cancel();
+            execution.await
+        }
+    }
+}
+
+async fn run_program_segments(
+    engine: &Engine,
+    jobs: &JobManager,
+    session: &mut Session,
+    source: &str,
+    segments: Vec<ProgramSegment>,
+    settings: ReplSettings,
+) -> Result<u8, CliError> {
+    let mut last_exit = 0;
+    for segment in segments {
+        if segment.background {
+            let mut job_session = session.clone();
+            let job_engine = engine.clone();
+            let mut request = ExecutionRequest::posix(source.to_owned());
+            request.timeout_ms = settings.timeout_ms;
+            request.output_limit_bytes = settings.output_limit_bytes;
+            request.io_mode = CommandIoMode::Pipe;
+            let request_id = request.request_id.clone();
+            let cancellation = request.cancellation.clone();
+            let job_id = jobs.spawn(
+                source.trim().to_owned(),
+                session.id().clone(),
+                request_id,
+                cancellation,
+                async move {
+                    job_engine
+                        .execute_program(&mut job_session, &request, segment.program)
+                        .await
+                },
+            );
+            println!("[{job_id}] started");
+            last_exit = 0;
+            continue;
+        }
+
+        let terminal_command = is_terminal_command(&segment.program);
+        let mut request = ExecutionRequest::posix(source.to_owned());
+        request.timeout_ms = settings.timeout_ms;
+        request.output_limit_bytes = settings.output_limit_bytes;
+        request.io_mode = if terminal_command {
+            CommandIoMode::Terminal
+        } else {
+            CommandIoMode::Pipe
+        };
+        if terminal_command && settings.color {
+            request
+                .environment
+                .insert("CLICOLOR".to_owned(), "1".to_owned());
+        }
+        let result = execute_request(engine, session, request).await;
+        last_exit = result.exit_code;
+        write_result(&result, false)?;
+    }
+    Ok(last_exit)
+}
+
+async fn run_job_builtin(jobs: &JobManager, source: &str) -> Result<Option<u8>, CliError> {
+    let arguments = source.split_whitespace().collect::<Vec<_>>();
+    match arguments.as_slice() {
+        ["jobs"] => {
+            for job in jobs.list() {
+                let state = match (job.state, job.exit_code) {
+                    (JobState::Running, _) => "Running".to_owned(),
+                    (JobState::Stopped, _) => "Stopped".to_owned(),
+                    (JobState::Done, Some(exit_code)) => format!("Done ({exit_code})"),
+                    (JobState::Done, None) => "Done".to_owned(),
+                };
+                let pid = job
+                    .pid
+                    .map_or_else(String::new, |pid| format!(" pid {pid}"));
+                println!("[{}] {state}{pid}  {}", job.id, job.command);
+            }
+            Ok(Some(0))
+        }
+        ["wait"] => {
+            let results = jobs.wait_all().await;
+            let mut exit_code = 0;
+            for (job_id, result) in results {
+                println!("[{job_id}] exit {}", result.exit_code);
+                exit_code = result.exit_code;
+                write_result(&result, false)?;
+            }
+            Ok(Some(exit_code))
+        }
+        ["wait", specifier] => {
+            let Some(id) = parse_job_id(specifier) else {
+                return Ok(Some(1));
+            };
+            match jobs.wait(id).await {
+                Ok(result) => {
+                    let exit_code = result.exit_code;
+                    println!("[{id}] exit {exit_code}");
+                    write_result(&result, false)?;
+                    Ok(Some(exit_code))
+                }
+                Err(error) => {
+                    eprintln!("osh: {error}");
+                    Ok(Some(1))
+                }
+            }
+        }
+        ["disown"] => {
+            for job in jobs.list() {
+                let _ = jobs.disown(job.id);
+            }
+            Ok(Some(0))
+        }
+        ["disown", specifier] => {
+            let Some(id) = parse_job_id(specifier) else {
+                return Ok(Some(1));
+            };
+            match jobs.disown(id) {
+                Ok(_) => {
+                    println!("[{id}] disowned");
+                    Ok(Some(0))
+                }
+                Err(error) => {
+                    eprintln!("osh: {error}");
+                    Ok(Some(1))
+                }
+            }
+        }
+        ["kill", specifier] => {
+            let Some(id) = parse_job_id(specifier) else {
+                return Ok(Some(1));
+            };
+            match jobs.kill(id, false).await {
+                Ok(result) => {
+                    println!("[{id}] sent {}", result.signal);
+                    Ok(Some(0))
+                }
+                Err(error) => {
+                    eprintln!("osh: {error}");
+                    Ok(Some(1))
+                }
+            }
+        }
+        ["kill", force, specifier] if matches!(*force, "-9" | "-KILL" | "-SIGKILL") => {
+            let Some(id) = parse_job_id(specifier) else {
+                return Ok(Some(1));
+            };
+            match jobs.kill(id, true).await {
+                Ok(result) => {
+                    println!("[{id}] sent {}", result.signal);
+                    Ok(Some(0))
+                }
+                Err(error) => {
+                    eprintln!("osh: {error}");
+                    Ok(Some(1))
+                }
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
+fn parse_job_id(specifier: &str) -> Option<JobId> {
+    match JobId::from_str(specifier) {
+        Ok(id) => Some(id),
+        Err(error) => {
+            eprintln!("osh: {error}");
+            None
+        }
+    }
 }
 
 fn print_startup(cwd: &Path, policy: &SessionPolicy) {

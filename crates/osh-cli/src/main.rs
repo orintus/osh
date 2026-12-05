@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use clap::{Parser, error::ErrorKind};
 use osh_cli::{Cli, error::write_error, run};
 
-#[tokio::main(flavor = "current_thread")]
+#[tokio::main(worker_threads = 2)]
 async fn main() -> ExitCode {
     let arguments = std::env::args_os().collect::<Vec<_>>();
     let json_requested = arguments

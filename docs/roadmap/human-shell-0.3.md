@@ -1,6 +1,6 @@
 # Milestone: 0.3.0 — Fish-Class Human Shell
 
-- 状态：`0.3.0-alpha.1` 更名与 Terminal profile 基础实现中
+- 状态：`0.3.0-alpha.1`；Terminal profile 与基础后台作业已实现，完整作业控制进行中
 - 基线：`0.2.0-beta.1`
 - 目标：Human REPL 可作为 fish 的日常替代，但不兼容 fish 配置或脚本
 
@@ -27,6 +27,19 @@ fish, Zsh or Bash startup files or plugin formats.
   jobs.
 - Remove command-specific PTY allowlists, including the interim `ls` special
   case.
+
+Implemented in the current development slice:
+
+- `&` applies to a complete AND-OR list and is represented in Execution IR.
+- Human REPL background jobs, `jobs`, `wait`, `disown` and `kill %N`.
+- `kill %N` accepts only Osh-owned process groups; `-9` selects SIGKILL.
+- Background jobs use the shared Engine and isolated cloned Session state.
+
+Still open in this workstream:
+
+- `fg`, `bg`, Ctrl-Z, foreground terminal ownership and SIGCONT.
+- SIGTTIN/SIGTTOU behavior for interactive background jobs.
+- Shell-exit policy and detached survival for disowned jobs.
 
 ## Workstream 2: Daily Shell Language
 

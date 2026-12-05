@@ -51,6 +51,10 @@ fn workspace_dependencies_follow_architectural_layers() {
             BTreeSet::from(["osh-protocol".to_owned()]),
         ),
         (
+            "osh-shell".to_owned(),
+            BTreeSet::from(["osh-protocol".to_owned()]),
+        ),
+        (
             "osh-mcp".to_owned(),
             BTreeSet::from([
                 "osh-engine".to_owned(),
@@ -67,6 +71,7 @@ fn workspace_dependencies_follow_architectural_layers() {
                 "osh-primitives".to_owned(),
                 "osh-protocol".to_owned(),
                 "osh-runtime".to_owned(),
+                "osh-shell".to_owned(),
             ]),
         ),
     ]);

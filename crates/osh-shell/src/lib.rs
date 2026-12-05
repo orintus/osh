@@ -2,11 +2,14 @@ use std::{
     collections::BTreeMap,
     fmt,
     future::Future,
+    str::FromStr,
     sync::{Arc, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use osh_protocol::{ExecutionResult, ProcessController, RequestId, SessionId};
+use osh_protocol::{
+    Cancellation, ExecutionResult, ProcessController, Program, RequestId, SessionId,
+};
 use thiserror::Error;
 use tokio::sync::watch;
 
@@ -23,6 +26,19 @@ impl JobId {
 impl fmt::Display for JobId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "%{}", self.0)
+    }
+}
+
+impl FromStr for JobId {
+    type Err = JobError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let number = value
+            .strip_prefix('%')
+            .ok_or_else(|| JobError::InvalidJobSpecifier(value.to_owned()))?
+            .parse::<u64>()
+            .map_err(|_| JobError::InvalidJobSpecifier(value.to_owned()))?;
+        Ok(Self(number))
     }
 }
 
@@ -44,10 +60,53 @@ pub struct JobInfo {
     pub exit_code: Option<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobKillResult {
+    pub signal: String,
+    pub processes_signaled: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramSegment {
+    pub program: Program,
+    pub background: bool,
+}
+
+impl ProgramSegment {
+    #[must_use]
+    pub fn has_background(segments: &[Self]) -> bool {
+        segments.iter().any(|segment| segment.background)
+    }
+}
+
+pub fn split_program(program: Program) -> Vec<ProgramSegment> {
+    let mut segments: Vec<ProgramSegment> = Vec::new();
+    for statement in program.statements {
+        match segments.last_mut() {
+            Some(segment) if segment.background == statement.background => {
+                segment.program.statements.push(statement);
+            }
+            _ => segments.push(ProgramSegment {
+                background: statement.background,
+                program: Program::statements(vec![statement]),
+            }),
+        }
+    }
+    segments
+}
+
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum JobError {
+    #[error("invalid job specifier `{0}`; expected `%N`")]
+    InvalidJobSpecifier(String),
     #[error("unknown job `{0}`")]
     UnknownJob(JobId),
+    #[error("job `{0}` has already finished")]
+    AlreadyFinished(JobId),
+    #[error("process control is unavailable")]
+    ProcessControlUnavailable,
+    #[error("process control failed: {0}")]
+    ProcessControl(String),
     #[error("job table lock is poisoned")]
     Poisoned,
 }
@@ -86,6 +145,7 @@ impl JobManager {
         command: impl Into<String>,
         session_id: SessionId,
         request_id: RequestId,
+        cancellation: Cancellation,
         task: F,
     ) -> JobId
     where
@@ -105,6 +165,7 @@ impl JobManager {
                     state: JobState::Running,
                     started_at_ms: unix_time_ms(),
                     exit_code: None,
+                    cancellation,
                     completion,
                 },
             );
@@ -202,6 +263,60 @@ impl JobManager {
         Ok(info)
     }
 
+    pub async fn kill(&self, id: JobId, force: bool) -> Result<JobKillResult, JobError> {
+        let (session_id, request_id, cancellation, state) = {
+            let table = self.lock();
+            let job = table.jobs.get(&id).ok_or(JobError::UnknownJob(id))?;
+            (
+                job.session_id.clone(),
+                job.request_id.clone(),
+                job.cancellation.clone(),
+                job.state,
+            )
+        };
+        if state == JobState::Done {
+            return Err(JobError::AlreadyFinished(id));
+        }
+        let Some(controller) = &self.process_controller else {
+            cancellation.cancel();
+            return Ok(JobKillResult {
+                signal: "cancel".to_owned(),
+                processes_signaled: 0,
+            });
+        };
+        let handles = controller
+            .list(&session_id)
+            .into_iter()
+            .filter(|process| process.request_id == request_id)
+            .map(|process| process.handle)
+            .collect::<Vec<_>>();
+        if handles.is_empty() {
+            cancellation.cancel();
+            return Ok(JobKillResult {
+                signal: "cancel".to_owned(),
+                processes_signaled: 0,
+            });
+        }
+        let mut processes_signaled = 0;
+        let signal = if force { "SIGKILL" } else { "SIGTERM" };
+        for handle in handles {
+            match controller.kill(&session_id, &handle, force).await {
+                Ok(_) => processes_signaled += 1,
+                Err(error) if error.code == "process_not_found" => {}
+                Err(error) => {
+                    return Err(JobError::ProcessControl(format!(
+                        "{}: {}",
+                        error.code, error.message
+                    )));
+                }
+            }
+        }
+        Ok(JobKillResult {
+            signal: signal.to_owned(),
+            processes_signaled,
+        })
+    }
+
     fn process_for(&self, job: &Job) -> Option<osh_protocol::ProcessInfo> {
         self.process_controller
             .as_ref()?
@@ -244,6 +359,7 @@ struct Job {
     state: JobState,
     started_at_ms: u64,
     exit_code: Option<u8>,
+    cancellation: Cancellation,
     completion: watch::Receiver<Option<ExecutionResult>>,
 }
 
@@ -259,10 +375,13 @@ fn unix_time_ms() -> u64 {
 mod tests {
     use std::path::PathBuf;
 
-    use osh_protocol::{ExecutionResult, OutputCapture, RequestId, SessionId};
+    use osh_protocol::{
+        Cancellation, CommandInvocation, CommandStage, Connector, ExecutionResult, OutputCapture,
+        Pipeline, RequestId, SessionId, StageCommand, StageRedirects, Statement,
+    };
     use tokio::sync::Notify;
 
-    use super::{JobError, JobManager, JobState};
+    use super::{JobError, JobManager, JobState, ProgramSegment, split_program};
 
     #[tokio::test]
     async fn assigns_ids_and_reports_completion() {
@@ -271,6 +390,7 @@ mod tests {
             "printf first",
             SessionId::new("test-session"),
             RequestId::new("test-request"),
+            Cancellation::new(),
             async { execution_result(7) },
         );
 
@@ -291,6 +411,7 @@ mod tests {
             "slow background command",
             SessionId::new("test-session"),
             RequestId::new("test-request"),
+            Cancellation::new(),
             async move {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 task_completed.notify_one();
@@ -314,6 +435,7 @@ mod tests {
                 format!("command {exit_code}"),
                 SessionId::new("test-session"),
                 RequestId::new(format!("request-{exit_code}")),
+                Cancellation::new(),
                 async move { execution_result(exit_code) },
             );
         }
@@ -331,6 +453,28 @@ mod tests {
         assert!(jobs.list().is_empty());
     }
 
+    #[test]
+    fn split_program_preserves_adjacent_background_lists() {
+        let program = osh_protocol::Program::statements(vec![
+            statement("first", false),
+            statement("background-a", true),
+            statement("background-b", true),
+            statement("last", false),
+        ]);
+
+        let segments = split_program(program);
+
+        assert_eq!(segments.len(), 3);
+        assert_eq!(
+            segments
+                .iter()
+                .map(|segment| segment.program.statements.len())
+                .collect::<Vec<_>>(),
+            [1, 2, 1]
+        );
+        assert!(ProgramSegment::has_background(&segments));
+    }
+
     fn execution_result(exit_code: u8) -> ExecutionResult {
         ExecutionResult {
             protocol_version: osh_protocol::PROTOCOL_VERSION,
@@ -345,6 +489,19 @@ mod tests {
             data: None,
             failure: None,
             hint: None,
+        }
+    }
+
+    fn statement(executable: &str, background: bool) -> Statement {
+        Statement {
+            pipeline: Pipeline {
+                stages: vec![CommandStage {
+                    command: StageCommand::External(CommandInvocation::new(executable, vec![])),
+                    redirects: StageRedirects::default(),
+                }],
+            },
+            connector: Connector::Always,
+            background,
         }
     }
 }

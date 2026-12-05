@@ -27,6 +27,7 @@ osh-engine = { path = "crates/osh-engine" }
 osh-primitives = { path = "crates/osh-primitives" }
 osh-runtime = { path = "crates/osh-runtime" }
 osh-mcp = { path = "crates/osh-mcp" }
+osh-shell = { path = "crates/osh-shell" }
 
 # 核心异步与系统底层库
 tokio = { version = "1", features = ["full"] }

@@ -216,7 +216,9 @@ arbitrary side effects from external programs are not automatically rollbackable
 
 - Windows is not supported.
 - Osh is not a complete POSIX or Bash implementation.
-- Functions, arrays, aliases, job control, and startup scripts are not supported.
+- Functions, arrays, aliases and startup scripts are not supported.
+- Basic Human REPL background jobs support `&`, `jobs`, `wait`, `disown` and
+  `kill %N`; `fg`, `bg`, Ctrl-Z and script-level job control are not complete.
 - Deletion/move primitives, Streamable HTTP MCP, MCP resources/prompts/sampling,
   and stdout/stderr chunk streaming are not implemented.
 - Generic file-descriptor duplication beyond `2>&1` is not supported.

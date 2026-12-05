@@ -42,6 +42,10 @@ AI-first 是最高设计原则，优先级与验证方式见
 │ AST → IR    │ │ interpret   │ │ typed builtins │
 └──────┬──────┘ └──────┬──────┘ └───────┬────────┘
        │               │                │
+       │        ┌──────▼──────┐         │
+       │        │  osh-shell  │         │
+       │        │   job table │         │
+       │        └──────┬──────┘         │
        └───────────────┼────────────────┘
                        │ contracts
              ┌─────────▼─────────┐
@@ -123,6 +127,9 @@ osh/
     │       ├── sanitizer.rs
     │       ├── guard.rs
     │       └── signal.rs
+    ├── osh-shell/
+    │   └── src/
+    │       └── lib.rs       # jobs, state and interactive orchestration
     ├── osh-mcp/
     │   └── src/
     │       ├── lib.rs

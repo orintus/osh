@@ -759,6 +759,7 @@ dependencies = [
  "osh-primitives",
  "osh-protocol",
  "osh-runtime",
+ "osh-shell",
  "portable-pty",
  "rmcp",
  "rustyline",

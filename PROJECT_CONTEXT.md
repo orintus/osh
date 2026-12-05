@@ -233,7 +233,9 @@ Not implemented or explicitly excluded from Alpha.4:
   and external-command-to-primitive streaming.
 - Builtin execution inside pipelines or redirected builtin output.
 - Arithmetic and `test` expressions, functions, arrays, aliases, `case`,
-  `until`, subshells/grouping, and job control.
+  `until`, subshells/grouping, and complete job control.
+- Basic Human REPL background jobs are implemented; `fg`, `bg`, Ctrl-Z and
+  script-level job control remain open.
 - General fd duplication beyond `2>&1`, heredoc expansion, and `<<-`.
 - ANSI/CR sanitization and `interactive_required` preflight.
 - stdout/stderr chunk streaming; complete output remains in final results and
