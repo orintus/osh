@@ -83,7 +83,7 @@ the Execution IR:
     recovery.
 - `cd` / `pwd` / `export` / `unset`: native session state management.
 
-Process management and deletion/move primitives are outside Alpha.1.
+Deletion/move primitives remain outside Alpha.4.
 
 ### Mode 2: POSIX Compatibility Layer
 
@@ -112,7 +112,7 @@ External commands are resolved to an executable and argv, then spawned directly
 through the OS process API. The engine provides an anti-hang watchdog, process
 group cleanup, and bounded output while preserving the exit status and child
 stdout/stderr in a structured result. ANSI/CR sanitization and interactive-input
-preflight are future work; Alpha.1 relies on explicit PTY mode and timeouts.
+preflight are future work; Alpha.4 relies on explicit PTY mode and timeouts.
 
 Security has two selectable profiles backed by the same engine:
 
@@ -128,7 +128,7 @@ non-interactive managed session fails closed and never upgrades implicitly.
 Oshell never loads `.bashrc`, `.profile`, `.zshrc`, or plugin startup files
 implicitly. `local` inherits the caller environment; `managed` uses an explicit
 allowlist plus schema-validated overrides. Explicit initialization-script
-execution is not implemented in Alpha.1.
+execution is not implemented in Alpha.4.
 
 Interactive programs are supported through an explicitly requested PTY. Local
 human entry may inherit the terminal automatically; structured and automated
@@ -137,7 +137,7 @@ timeout when interaction is not explicitly requested.
 
 Transactions are explicit: only `tx.begin` creates a rollback boundary. Inside
 an active transaction, transaction-aware native writes are journaled
-automatically. External command side effects are not rollbackable in Alpha.1;
+automatically. External command side effects are not rollbackable in Alpha.4;
 affected-path declarations are future work.
 
 The Bash capability and verification scope is tracked in
@@ -153,7 +153,7 @@ delivery and evidence are tracked in
 
 Implemented:
 
-- Versioned protocol request/result v1 and a shared command IR.
+- Versioned protocol request/result v2 and a shared command IR.
 - `oshell-engine` session and execution lifecycle.
 - Schema-bound structured requests using `{"mode":"structured","operation":...}`.
 - `StageCommand` unifies external commands and session builtins in the same IR.
@@ -226,7 +226,7 @@ Not implemented or explicitly excluded from Alpha.4:
 
 ## 4. Planned Repository Structure (Cargo Workspace)
 
-The current checkout implements the frozen Alpha.1 slice. The tree below also
+The current checkout implements the Alpha.4 slice. The tree below also
 shows planned modules; target-only files are not evidence of implementation.
 
 ```text

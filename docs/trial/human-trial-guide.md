@@ -2,7 +2,7 @@
 
 ## Before installation
 
-- This is `0.2.0-alpha.1`, not a complete Bash replacement.
+- This is `0.2.0-alpha.4`, not a complete Bash replacement.
 - Trial platform: macOS. Linux support is continuously built and tested.
 - Do not use Oshell as root or for irreversible system administration.
 

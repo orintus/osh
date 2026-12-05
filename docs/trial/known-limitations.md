@@ -8,7 +8,8 @@
 - The managed `ExecuteCommand` capability is not an OS sandbox.
 - Transactions automatically cover native `fs.patch`; arbitrary external
   command side effects are not rolled back.
-- MCP, desktop UI and automatic updates are outside this Alpha.
+- MCP is stdio-only and excludes resources, prompts, sampling and Streamable HTTP.
+- Desktop UI and automatic updates are outside this Alpha.
 
 Unsupported syntax must fail with a structured error. Do not silently route it
 through Bash.
