@@ -20,6 +20,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --quiet
 cargo build --release -p oshell-cli --bin oshell
+./scripts/check-size.sh
 expected_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
 printf '%s\n' '== six-scenario acceptance and resource stress =='
@@ -29,7 +30,8 @@ while [ "$iteration" -le 10 ]; do
   oshell_binary="$install_dir/oshell"
 
   printf 'acceptance iteration %s/10\n' "$iteration"
-  OSHELL_INSTALL_DIR="$install_dir" ./scripts/install-local.sh >/dev/null
+  OSHELL_INSTALL_DIR="$install_dir" OSHELL_SKIP_BUILD=1 \
+    ./scripts/install-local.sh >/dev/null
 
   version=$("$oshell_binary" --version)
   case "$version" in

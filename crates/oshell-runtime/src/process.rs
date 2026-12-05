@@ -1,5 +1,6 @@
 use std::{
     collections::VecDeque,
+    fmt::Write as _,
     fs::{File, OpenOptions},
     io::{IsTerminal, Read, Write},
     path::{Path, PathBuf},
@@ -932,10 +933,19 @@ impl ArtifactWriter {
                 .unwrap_or("artifact")
                 .to_owned(),
             bytes: total,
-            sha256: format!("{:x}", self.hasher.finalize()),
+            sha256: encode_sha256(self.hasher.finalize()),
             expires_at,
         }))
     }
+}
+
+fn encode_sha256(digest: impl IntoIterator<Item = u8>) -> String {
+    let digest = digest.into_iter().collect::<Vec<_>>();
+    let mut encoded = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        write!(&mut encoded, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    encoded
 }
 
 fn append_bounded(

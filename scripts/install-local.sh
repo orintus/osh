@@ -5,7 +5,9 @@ repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 install_dir=${OSHELL_INSTALL_DIR:-"$HOME/.local/bin"}
 
 cd "$repo_root"
-cargo build --release -p oshell-cli --bin oshell
+if [ "${OSHELL_SKIP_BUILD:-0}" != "1" ]; then
+  cargo build --release -p oshell-cli --bin oshell
+fi
 
 mkdir -p "$install_dir"
 temporary="$install_dir/.oshell.tmp.$$"

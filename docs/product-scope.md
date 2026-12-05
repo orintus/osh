@@ -87,6 +87,10 @@ v2 frame meanings and existing MCP tool names are not renamed within
   terminal input, rather than relying only on timeout.
 - Publish versioned protocol-v2 frame schemas and MCP tool schemas.
 - Add release archive, checksums and reproducible local installation.
+- Keep the uncompressed release binary at or below `10 MiB`; fail the release
+  above that limit and warn above `9.5 MiB`.
+- Avoid duplicate dependency versions and measure the release-size delta for
+  every new crate or enabled feature.
 - Document supported/unimplemented behavior in one public source of truth.
 - Pass macOS and Linux lifecycle, protocol, MCP and Alpha acceptance gates.
 - Have no known P0 or P1 defect.
@@ -130,3 +134,10 @@ fall back to a system shell.
 capability must identify a concrete user workflow, preserve the AI-first
 contract, return deterministic structured errors, and be represented in the
 capability matrix and acceptance suite.
+
+## Dependency Rule
+
+New dependencies must support a workflow already present in this scope, disable
+unneeded default features, and be measured in the release binary. A dependency
+that duplicates an existing capability or adds a second version of an
+already-linked crate requires explicit justification.

@@ -37,8 +37,8 @@
 
 ## 冻结条件
 
-- macOS arm64：完整 `scripts/acceptance.sh` 10 轮通过，fd 保持 `9 → 9`，
-  无子进程/PTY 残留。
+- macOS arm64：完整 `scripts/acceptance.sh` 10 轮通过，release binary
+  3.22 MiB，fd 保持 `9 → 9`，无子进程/PTY 残留。
 - Linux arm64 Debian 13.7（Lima `build-dev`）：完整 10 轮通过，fd 保持
-  `9 → 9`，短驻 RSS 约 7.1–7.6 MiB。
+  `9 → 9`，release binary 3.69 MiB，短驻 RSS 约 5.3 MiB。
 - 冻结标签：`v0.2.0-alpha.4`。

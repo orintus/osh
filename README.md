@@ -225,6 +225,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --release -p oshell-cli --bin oshell
+./scripts/check-size.sh
 ```
 
 `cargo test --workspace` runs the unit, architecture, protocol-v2, MCP, and CLI
