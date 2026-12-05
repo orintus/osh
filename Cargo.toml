@@ -8,6 +8,7 @@ members = [
     "crates/osh-runtime",
     "crates/osh-mcp",
     "crates/osh-cli",
+    "crates/osh-shell",
 ]
 
 [workspace.package]
