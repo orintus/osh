@@ -41,6 +41,19 @@ Still open in this workstream:
 - SIGTTIN/SIGTTOU behavior for interactive background jobs.
 - Shell-exit policy and detached survival for disowned jobs.
 
+### Current validation
+
+The interactive background-job slice passed the complete
+`scripts/acceptance.sh` gate on both targets:
+
+- macOS arm64: ten rounds, fd `9 -> 9`, RSS approximately `6.0-6.45 MiB`,
+  release binary 3.31 MiB.
+- Linux arm64 Debian 13.7 via Lima `build-dev`: ten rounds, fd `9 -> 9`,
+  RSS approximately `5.48-5.91 MiB`, release binary 3.82 MiB.
+
+The gate included workspace tests, Clippy, release-size checks, six acceptance
+scenarios per round and the 100-command resource stress.
+
 ## Workstream 2: Daily Shell Language
 
 - Functions and aliases or abbreviations.
