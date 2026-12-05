@@ -15,6 +15,8 @@ fn executes_a_simple_command_directly() {
 
     assert!(output.status.success());
     assert_eq!(output.stdout, b"hello");
+    assert!(!output.stdout.contains(&b'\x1b'));
+    assert!(!output.stderr.contains(&b'\x1b'));
 }
 
 #[test]
@@ -81,10 +83,11 @@ fn repl_renders_structured_results_human_readably() {
     let (success, output) = run_in_pty(&[], Some("pwd\rexit\r"));
 
     assert!(success, "{output}");
-    assert!(output.contains("[ok]"), "{output}");
+    assert!(output.contains('✓'), "{output}");
     assert!(output.contains("exit 0"), "{output}");
-    assert!(output.contains("data:"), "{output}");
+    assert!(output.contains("\x1b[2mdata\x1b[0m"), "{output}");
     assert!(output.contains("\"cwd\""), "{output}");
+    assert!(output.contains('❯'), "{output}");
     assert!(output.contains('\x1b'), "{output}");
 }
 
@@ -106,6 +109,8 @@ fn emits_a_versioned_structured_result() {
     assert_eq!(result["ok"], true);
     assert_eq!(result["exit_code"], 0);
     assert_eq!(result["stdout"]["text"], "hello");
+    assert!(!output.stdout.contains(&b'\x1b'));
+    assert!(!output.stderr.contains(&b'\x1b'));
 }
 
 #[test]

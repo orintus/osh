@@ -191,7 +191,7 @@ Implemented:
   frames.
 - MCP `2026-07-28` stdio adapter backed by official `rmcp 3.12.1`.
 - Presentation-only Human TTY Layer for REPL highlighting, deterministic
-  completion and structured result rendering.
+  completion, a quiet semantic prompt and structured result rendering.
 - `oshell serve --stdio` newline-delimited JSON with a persistent in-process
   session; malformed requests and command failures return errors without
   terminating the server.

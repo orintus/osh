@@ -8,13 +8,14 @@ pub fn write_result(result: &ExecutionResult, json: bool) -> Result<(), CliError
     let stdout = io::stdout();
     let stderr = io::stderr();
     let terminal = stdout.is_terminal() && !json;
+    let color = terminal && stderr.is_terminal() && color_enabled();
     let mut output = stdout.lock();
     let mut error_output = stderr.lock();
     write_result_with_mode(
         result,
         json,
         terminal,
-        terminal && color_enabled(),
+        color,
         &mut output,
         &mut error_output,
     )
@@ -93,7 +94,7 @@ fn write_human_result(
         writeln!(
             output,
             "{} exit {} · {} ms",
-            style.paint("[ok]", "\x1b[1;32m"),
+            style.paint("✓", "\x1b[1;32m"),
             result.exit_code,
             result.duration_ms
         )
@@ -102,29 +103,35 @@ fn write_human_result(
         writeln!(
             error_output,
             "{} exit {} · {} ms",
-            style.paint("[failed]", "\x1b[1;31m"),
+            style.paint("✗", "\x1b[1;31m"),
             result.exit_code,
             result.duration_ms
         )
         .map_err(CliError::Output)?;
     }
-    writeln!(output, "cwd: {}", result.cwd.display()).map_err(CliError::Output)?;
+    writeln!(
+        output,
+        "{}  {}",
+        style.paint("cwd", "\x1b[2m"),
+        result.cwd.display()
+    )
+    .map_err(CliError::Output)?;
 
     if !result.stdout.text.is_empty() {
-        writeln!(output, "stdout:").map_err(CliError::Output)?;
+        writeln!(output, "{}", style.paint("stdout", "\x1b[2m")).map_err(CliError::Output)?;
         write_block(output, &result.stdout.text)?;
     }
     if !result.stderr.text.is_empty() {
-        writeln!(error_output, "stderr:").map_err(CliError::Output)?;
+        writeln!(error_output, "{}", style.paint("stderr", "\x1b[2m")).map_err(CliError::Output)?;
         write_block(error_output, &result.stderr.text)?;
     }
     if let Some(data) = &result.data {
-        writeln!(output, "data:").map_err(CliError::Output)?;
+        writeln!(output, "{}", style.paint("data", "\x1b[2m")).map_err(CliError::Output)?;
         write_pretty_json(data, color, output)?;
     }
 
-    write_capture_status(output, "stdout", &result.stdout)?;
-    write_capture_status(error_output, "stderr", &result.stderr)?;
+    write_capture_status(output, "stdout", &result.stdout, color)?;
+    write_capture_status(error_output, "stderr", &result.stderr, color)?;
 
     if let Some(failure) = &result.failure {
         writeln!(
@@ -161,11 +168,13 @@ fn write_capture_status(
     output: &mut dyn Write,
     label: &str,
     capture: &oshell_protocol::OutputCapture,
+    color: bool,
 ) -> Result<(), CliError> {
     if let Some(artifact) = &capture.artifact {
         writeln!(
             output,
-            "{label} artifact: {} · {} bytes{}",
+            "{} {} · {} bytes{}",
+            Style { color }.paint(&format!("{label} artifact"), "\x1b[2m"),
             artifact.id,
             artifact.bytes,
             if capture.truncated {
@@ -176,7 +185,12 @@ fn write_capture_status(
         )
         .map_err(CliError::Output)?;
     } else if capture.truncated {
-        writeln!(output, "{label}: truncated").map_err(CliError::Output)?;
+        writeln!(
+            output,
+            "{} truncated",
+            Style { color }.paint(label, "\x1b[2m")
+        )
+        .map_err(CliError::Output)?;
     }
     Ok(())
 }
@@ -295,10 +309,22 @@ mod tests {
         write_result_with_mode(&result, false, true, true, &mut stdout, &mut stderr)
             .expect("write human");
         let stdout = String::from_utf8(stdout).expect("UTF-8");
-        assert!(stdout.contains("[ok]"));
-        assert!(stdout.contains("data:"));
+        assert!(stdout.contains('✓'));
+        assert!(stdout.contains("\x1b[2mdata\x1b[0m"));
         assert!(stdout.contains("\"answer\""));
         assert!(stdout.contains('\x1b'));
+    }
+
+    #[test]
+    fn human_mode_without_color_has_no_ansi() {
+        let result = structured_result();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        write_result_with_mode(&result, false, true, false, &mut stdout, &mut stderr)
+            .expect("write human");
+        let stdout = String::from_utf8(stdout).expect("UTF-8");
+        assert!(stdout.contains('✓'));
+        assert!(!stdout.contains('\x1b'));
     }
 
     #[test]

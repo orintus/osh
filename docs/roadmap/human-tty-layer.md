@@ -1,7 +1,25 @@
 # Milestone: 0.2.0-beta.1 — Human TTY Layer
 
-- 状态：已实现并通过 macOS/Linux 验收
+- 状态：Quiet Semantic 已实现并通过 macOS/Linux 验收
 - 归属：首个公开 Beta 的人类交互范围
+
+## Default Visual Style: Quiet Semantic
+
+- Use the ANSI 16-color palette only; no Nerd Font, Powerline glyphs or icon
+  packages are required.
+- In Git repositories, show a two-line prompt:
+  `~/Orintus.ai/Oshell  main` followed by `❯`.
+- Outside Git, keep the prompt on one line: `~/Projects ❯`.
+- Shorten long paths to the final directory component, for example
+  `~/…/Oshell`.
+- Color the working directory cyan, branch magenta, nonzero status red, and
+  the prompt marker green on success or red on failure.
+- Do not run `git status` from the prompt; reading `.git/HEAD` is sufficient.
+- Highlight known commands green and unknown commands yellow. Paths and
+  variables are cyan and magenta; complete strings are green and unterminated
+  strings are red. Connectors and redirections are yellow.
+- Render structured results with `✓` or `✗`, dim section labels, semantically
+  colored JSON and dim artifact metadata.
 
 ## Goal
 
@@ -51,6 +69,8 @@ AI-first structured contract and the 10 MiB release limit.
 ## Test Plan
 
 - Unit tests for highlighter spans and incomplete syntax.
+- Unit tests for Git and non-Git prompts, path shortening, exit status and
+  ANSI-disabled output.
 - Unit tests for builtin, PATH, path and environment completion.
 - PTY tests for ANSI-enabled and ANSI-disabled rendering.
 - Pipe tests proving structured output remains ANSI-free.
@@ -79,6 +99,12 @@ AI-first structured contract and the 10 MiB release limit.
   completion without execute capability.
 - Structured results render status, cwd, stdout/stderr, data, artifacts and
   failure hints in TTY sessions.
+- The default prompt follows the Quiet Semantic style without requiring a
+  font, theme or Git subprocess.
+- Git and detached-worktree prompt extraction, long-path shortening and
+  ANSI-disabled prompts have focused unit coverage.
 - JSON, piped output, protocol v2 and MCP remain ANSI-free.
-- macOS release: 3.25 MiB; Linux release: 3.76 MiB.
-- macOS and Linux acceptance: 10 rounds passed with fd `9 -> 9`.
+- macOS arm64 (2026-12-05): release 3.26 MiB; full acceptance passed 10 rounds
+  with fd `9 -> 9`.
+- Linux arm64 Debian 13.7 via Lima `build-dev` (2026-12-05): release 3.76 MiB;
+  full acceptance passed 10 rounds with fd `9 -> 9`.

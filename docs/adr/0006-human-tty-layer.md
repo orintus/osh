@@ -31,6 +31,9 @@ The Human TTY Layer must not:
 
 - Human rendering and completion are enabled only when stdin/stdout are TTYs.
 - `NO_COLOR` or `TERM=dumb` disables ANSI styling.
+- The default presentation is the Quiet Semantic style: ANSI 16 colors only,
+  no icon-font requirement, a two-line Git prompt and a one-line non-Git
+  prompt.
 - `--json` remains the authoritative compact machine view and never gains ANSI.
 - Protocol v2 stdio and MCP are unaffected.
 - Managed sessions only complete paths inside their workspace and only suggest
@@ -49,9 +52,14 @@ The Human TTY Layer must not:
 
 - The renderer consumes the structured `ExecutionResult`, not terminal text.
 - `data` may be pretty-printed and syntax-styled in a TTY.
+- Status uses `✓`/`✗`, section labels are dim, and machine output is never
+  modified by these presentation choices.
 - External command stdout/stderr remains text and is never reinterpreted.
 - Truncation, artifact handles, failure code and hint must stay visible.
 - Piped and redirected output retains the current non-ANSI behavior.
+- The Git prompt reads `.git/HEAD` directly and does not run `git status`.
+- No theme marketplace, configuration surface or Nerd Font dependency is
+  introduced.
 
 ## Consequences
 

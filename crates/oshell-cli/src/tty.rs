@@ -12,6 +12,7 @@ use oshell_protocol::{Capability, SecurityProfile};
 use rustyline::{
     Context, Helper,
     completion::{Completer, Pair},
+    config::CompletionType,
     highlight::{CmdKind, Highlighter},
     hint::Hinter,
     validate::Validator,
@@ -38,8 +39,110 @@ pub fn color_enabled() -> bool {
     )
 }
 
+#[must_use]
+pub fn prompt(cwd: &Path, last_exit: u8, color: bool) -> String {
+    let home = env::var_os("HOME").map(PathBuf::from);
+    let branch = git_branch(cwd);
+    prompt_with_context(cwd, home.as_deref(), branch.as_deref(), last_exit, color)
+}
+
+fn prompt_with_context(
+    cwd: &Path,
+    home: Option<&Path>,
+    branch: Option<&str>,
+    last_exit: u8,
+    color: bool,
+) -> String {
+    let directory = paint_if(color, &display_path(cwd, home), "\x1b[36m");
+    let exit_status = (last_exit != 0).then(|| {
+        format!(
+            " {}",
+            paint_if(color, &format!("[{}]", last_exit), "\x1b[1;31m")
+        )
+    });
+    let prompt_color = if last_exit == 0 {
+        "\x1b[1;32m"
+    } else {
+        "\x1b[1;31m"
+    };
+    let symbol = paint_if(color, "❯", prompt_color);
+    match branch {
+        Some(branch) => format!(
+            "{directory}  {}{}\n{symbol} ",
+            paint_if(color, branch, "\x1b[35m"),
+            exit_status.unwrap_or_default()
+        ),
+        None => format!("{directory}{} {symbol} ", exit_status.unwrap_or_default()),
+    }
+}
+
 fn color_enabled_for(no_color: bool, term: Option<&str>) -> bool {
     !no_color && term != Some("dumb")
+}
+
+fn paint_if(color: bool, text: &str, code: &str) -> String {
+    if color {
+        paint(text, code)
+    } else {
+        text.to_owned()
+    }
+}
+
+fn display_path(cwd: &Path, home: Option<&Path>) -> String {
+    let mut displayed = cwd.display().to_string();
+    if let Some(home) = home
+        && let Ok(relative) = cwd.strip_prefix(home)
+    {
+        displayed = if relative.as_os_str().is_empty() {
+            "~".to_owned()
+        } else {
+            format!("~/{}", relative.display())
+        };
+    }
+    shorten_path(&displayed, 48)
+}
+
+fn shorten_path(path: &str, max_chars: usize) -> String {
+    if path.chars().count() <= max_chars {
+        return path.to_owned();
+    }
+    let components = path
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    if components.len() < 3 {
+        return path.to_owned();
+    }
+    let prefix = if path.starts_with('~') { "~" } else { "" };
+    let tail = components[components.len() - 1];
+    format!("{prefix}/…/{tail}")
+}
+
+fn git_branch(cwd: &Path) -> Option<String> {
+    for ancestor in cwd.ancestors() {
+        let dot_git = ancestor.join(".git");
+        if !dot_git.exists() {
+            continue;
+        }
+        let git_dir = if dot_git.is_dir() {
+            dot_git
+        } else {
+            let contents = fs::read_to_string(&dot_git).ok()?;
+            let relative = contents.strip_prefix("gitdir:")?.trim();
+            if Path::new(relative).is_absolute() {
+                PathBuf::from(relative)
+            } else {
+                ancestor.join(relative)
+            }
+        };
+        let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+        let head = head.trim();
+        if let Some(branch) = head.strip_prefix("ref: refs/heads/") {
+            return Some(branch.to_owned());
+        }
+        return Some(head.chars().take(7).collect());
+    }
+    None
 }
 
 pub struct TtyHelper {
@@ -127,11 +230,48 @@ impl Highlighter for TtyHelper {
         if !self.color {
             return Cow::Borrowed(line);
         }
-        Cow::Owned(highlight_shell(line))
+        Cow::Owned(highlight_shell(line, |command| {
+            self.is_known_command(command)
+        }))
     }
 
     fn highlight_char(&self, _line: &str, _pos: usize, _kind: CmdKind) -> bool {
         self.color
+    }
+
+    fn highlight_candidate<'c>(
+        &self,
+        candidate: &'c str,
+        completion: CompletionType,
+    ) -> Cow<'c, str> {
+        if self.color && completion == CompletionType::List {
+            Cow::Owned(paint(candidate, "\x1b[36m"))
+        } else {
+            Cow::Borrowed(candidate)
+        }
+    }
+}
+
+impl TtyHelper {
+    fn is_known_command(&self, command: &str) -> bool {
+        if BUILTINS.contains(&command) {
+            return true;
+        }
+        let context = self.context();
+        if command.contains('/') {
+            let command = Path::new(command);
+            let path = if command.is_absolute() {
+                command.to_path_buf()
+            } else {
+                context.cwd.join(command)
+            };
+            return path.metadata().is_ok_and(|metadata| {
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            });
+        }
+        path_commands(self, &context.path)
+            .binary_search_by(|candidate| candidate.as_str().cmp(command))
+            .is_ok()
     }
 }
 
@@ -322,7 +462,7 @@ fn escape_path(path: &str) -> String {
     escaped
 }
 
-fn highlight_shell(line: &str) -> String {
+fn highlight_shell(line: &str, is_known_command: impl Fn(&str) -> bool) -> String {
     let mut output = String::with_capacity(line.len() + 64);
     let mut index = 0;
     let mut command_position = true;
@@ -337,14 +477,7 @@ fn highlight_shell(line: &str) -> String {
             continue;
         }
         if let Some((operator, width, connector)) = operator_at(rest) {
-            output.push_str(&paint(
-                operator,
-                if width == 1 && operator == ";" || connector {
-                    "\x1b[1;36m"
-                } else {
-                    "\x1b[1;33m"
-                },
-            ));
+            output.push_str(&paint(operator, "\x1b[1;33m"));
             index += width;
             if connector {
                 command_position = true;
@@ -375,7 +508,7 @@ fn highlight_shell(line: &str) -> String {
             }
             output.push_str(&paint(
                 &line[start..index],
-                if closed { "\x1b[33m" } else { "\x1b[1;31m" },
+                if closed { "\x1b[32m" } else { "\x1b[1;31m" },
             ));
             command_position = false;
             expect_path = false;
@@ -391,29 +524,71 @@ fn highlight_shell(line: &str) -> String {
             index += current.len_utf8();
         }
         let word = &line[start..index];
-        if word.starts_with('$') {
-            output.push_str(&paint(word, "\x1b[35m"));
-        } else if expect_path {
-            output.push_str(&paint(word, "\x1b[33m"));
+        if expect_path {
+            output.push_str(&paint(word, "\x1b[36m"));
         } else if command_position {
             command_name = word.to_owned();
             output.push_str(&paint(
                 word,
-                if BUILTINS.contains(&word) {
+                if is_known_command(word) {
                     "\x1b[1;32m"
                 } else {
-                    "\x1b[1;34m"
+                    "\x1b[33m"
                 },
             ));
             command_position = false;
-        } else if command_name == "cd" {
-            output.push_str(&paint(word, "\x1b[33m"));
+        } else if command_name == "cd" || looks_like_path(word) {
+            output.push_str(&paint(word, "\x1b[36m"));
         } else {
-            output.push_str(word);
+            highlight_variables(word, &mut output);
         }
         expect_path = false;
     }
     output
+}
+
+fn looks_like_path(word: &str) -> bool {
+    matches!(word, "." | "..")
+        || word.starts_with('/')
+        || word.starts_with("./")
+        || word.starts_with("../")
+        || word.starts_with('~')
+        || word.contains('/')
+}
+
+fn highlight_variables(word: &str, output: &mut String) {
+    let mut cursor = 0;
+    while let Some(relative_start) = word[cursor..].find('$') {
+        let start = cursor + relative_start;
+        output.push_str(&word[cursor..start]);
+        let end = variable_end(word, start);
+        output.push_str(&paint(&word[start..end], "\x1b[35m"));
+        cursor = end;
+    }
+    output.push_str(&word[cursor..]);
+}
+
+fn variable_end(word: &str, start: usize) -> usize {
+    let name_start = start + '$'.len_utf8();
+    let Some(first) = word[name_start..].chars().next() else {
+        return start + '$'.len_utf8();
+    };
+    if first == '{' {
+        return word[name_start..]
+            .find('}')
+            .map_or(word.len(), |offset| name_start + offset + '}'.len_utf8());
+    }
+    if first.is_ascii_alphabetic() || first == '_' {
+        let mut end = name_start + first.len_utf8();
+        while let Some(character) = word[end..].chars().next() {
+            if !(character.is_ascii_alphanumeric() || character == '_') {
+                break;
+            }
+            end += character.len_utf8();
+        }
+        return end;
+    }
+    name_start + first.len_utf8()
 }
 
 fn operator_at(input: &str) -> Option<(&str, usize, bool)> {
@@ -443,19 +618,93 @@ fn paint(text: &str, code: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CompletionContext, TtyHelper, complete_commands, complete_environment, highlight_shell,
+        CompletionContext, TtyHelper, complete_commands, complete_environment, git_branch,
+        highlight_shell, prompt_with_context, shorten_path,
     };
     use std::collections::BTreeSet;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::Mutex;
 
     #[test]
     fn highlights_shell_operators_and_builtins() {
-        let highlighted = highlight_shell("cd src && printf '$HOME' | cat");
+        let highlighted = highlight_shell("cd src && printf '$HOME' | mystery", |command| {
+            matches!(command, "cd" | "printf")
+        });
         assert!(highlighted.contains("\x1b[1;32mcd\x1b[0m"));
-        assert!(highlighted.contains("\x1b[1;36m&&\x1b[0m"));
-        assert!(highlighted.contains("\x1b[1;36m|\x1b[0m"));
-        assert!(highlighted.contains("\x1b[33m'$HOME'\x1b[0m"));
+        assert!(highlighted.contains("\x1b[36msrc\x1b[0m"));
+        assert!(highlighted.contains("\x1b[1;33m&&\x1b[0m"));
+        assert!(highlighted.contains("\x1b[1;32mprintf\x1b[0m"));
+        assert!(highlighted.contains("\x1b[32m'$HOME'\x1b[0m"));
+        assert!(highlighted.contains("\x1b[1;33m|\x1b[0m"));
+        assert!(highlighted.contains("\x1b[33mmystery\x1b[0m"));
+    }
+
+    #[test]
+    fn highlights_paths_variables_redirections_and_unterminated_strings() {
+        let highlighted =
+            highlight_shell("printf %s src/main.rs > out.txt HOME=$HOME 'oops", |_| true);
+        assert!(highlighted.contains("\x1b[36msrc/main.rs\x1b[0m"));
+        assert!(highlighted.contains("\x1b[1;33m>\x1b[0m"));
+        assert!(highlighted.contains("\x1b[36mout.txt\x1b[0m"));
+        assert!(highlighted.contains("HOME=\x1b[35m$HOME\x1b[0m"));
+        assert!(highlighted.contains("\x1b[1;31m'oops\x1b[0m"));
+    }
+
+    #[test]
+    fn renders_quiet_semantic_prompts() {
+        let cwd = Path::new("/Users/alice/Orintus.ai/Oshell");
+        let home = Path::new("/Users/alice");
+        let git = prompt_with_context(cwd, Some(home), Some("main"), 0, false);
+        assert_eq!(git, "~/Orintus.ai/Oshell  main\n❯ ");
+
+        let plain = prompt_with_context(cwd, Some(home), None, 17, false);
+        assert_eq!(plain, "~/Orintus.ai/Oshell [17] ❯ ");
+        assert!(!plain.contains('\x1b'));
+    }
+
+    #[test]
+    fn prompt_uses_semantic_ansi_colors() {
+        let prompt = prompt_with_context(
+            Path::new("/Users/alice/code"),
+            Some(Path::new("/Users/alice")),
+            Some("feature"),
+            1,
+            true,
+        );
+        assert!(prompt.contains("\x1b[36m~/code\x1b[0m"));
+        assert!(prompt.contains("\x1b[35mfeature\x1b[0m"));
+        assert!(prompt.contains("\x1b[1;31m[1]\x1b[0m"));
+        assert!(prompt.contains("\x1b[1;31m❯\x1b[0m"));
+    }
+
+    #[test]
+    fn shortens_long_paths_to_the_last_component() {
+        assert_eq!(shorten_path("~/one/two/three/four", 10), "~/…/four");
+        assert_eq!(shorten_path("/one/two/three", 10), "/…/three");
+        assert_eq!(shorten_path("~/short", 20), "~/short");
+    }
+
+    #[test]
+    fn reads_branch_heads_from_git_directories_and_worktrees() {
+        let directory = test_directory("git-head");
+        let git_dir = directory.join(".git");
+        std::fs::create_dir_all(&git_dir).expect("git directory");
+        std::fs::write(git_dir.join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+        assert_eq!(git_branch(&directory), Some("main".to_owned()));
+
+        let worktree = directory.join("worktree");
+        let nested_git = directory.join("nested-git");
+        std::fs::create_dir_all(&worktree).expect("worktree");
+        std::fs::create_dir_all(&nested_git).expect("nested git directory");
+        std::fs::write(
+            nested_git.join("HEAD"),
+            "0123456789abcdef0123456789abcdef01234567\n",
+        )
+        .expect("detached HEAD");
+        std::fs::write(worktree.join(".git"), "gitdir: ../nested-git\n").expect("worktree gitdir");
+        assert_eq!(git_branch(&worktree), Some("0123456".to_owned()));
+
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
@@ -534,5 +783,13 @@ mod tests {
             started.elapsed()
         );
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    fn test_directory(name: &str) -> PathBuf {
+        let directory =
+            std::env::temp_dir().join(format!("oshell-tty-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("test directory");
+        directory
     }
 }

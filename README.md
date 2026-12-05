@@ -61,8 +61,9 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
   concurrency, and lifecycle events.
 - Oshell-owned process inspection and termination through opaque handles.
 - MCP `2026-07-28` tools over stdio through `oshell --mcp`.
-- TTY-only shell syntax highlighting, deterministic completion, and structured
-  human result rendering that never alter JSON or captured bytes.
+- TTY-only shell syntax highlighting, deterministic completion, a quiet
+  semantic prompt, and structured human result rendering that never alter JSON
+  or captured bytes.
 - Bounded stdout/stderr capture with truncation metadata and full artifacts.
 
 The exact compatibility status is tracked in the

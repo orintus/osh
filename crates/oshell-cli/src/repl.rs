@@ -23,7 +23,7 @@ use crate::{
     error::CliError,
     output::write_result,
     session::create_session,
-    tty::{TtyHelper, color_enabled},
+    tty::{TtyHelper, color_enabled, prompt as render_prompt},
 };
 
 pub async fn run(
@@ -47,10 +47,8 @@ pub async fn run(
         .build();
     let mut editor = Editor::<TtyHelper, FileHistory>::with_config(config)
         .map_err(|error| CliError::Repl(error.to_string()))?;
-    editor.set_helper(Some(TtyHelper::from_session(
-        &session,
-        std::io::stdout().is_terminal() && color_enabled(),
-    )));
+    let color = std::io::stdout().is_terminal() && color_enabled();
+    editor.set_helper(Some(TtyHelper::from_session(&session, color)));
     let _ = editor.load_history(&history_path);
     let mut source = String::new();
     let mut last_exit = 0_u8;
@@ -59,7 +57,7 @@ pub async fn run(
         if let Some(helper) = editor.helper_mut() {
             helper.update_context(&session);
         }
-        let prompt = format!("{}> ", session.cwd().display());
+        let prompt = render_prompt(session.cwd(), last_exit, color);
         let line = match editor.readline(&prompt) {
             Ok(line) => line,
             Err(ReadlineError::Interrupted) => {
