@@ -61,6 +61,8 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
   concurrency, and lifecycle events.
 - Oshell-owned process inspection and termination through opaque handles.
 - MCP `2026-07-28` tools over stdio through `oshell --mcp`.
+- TTY-only shell syntax highlighting, deterministic completion, and structured
+  human result rendering that never alter JSON or captured bytes.
 - Bounded stdout/stderr capture with truncation metadata and full artifacts.
 
 The exact compatibility status is tracked in the
@@ -259,6 +261,8 @@ avoid consuming limited macOS runner capacity during routine development.
 - [Session/Protocol/MCP roadmap](docs/roadmap/session-protocol-mcp.md)
 - [First public Beta plan](docs/roadmap/public-beta.md)
 - [Product scope](docs/product-scope.md)
+- [Human TTY Layer ADR](docs/adr/0006-human-tty-layer.md)
+- [Human TTY Layer plan](docs/roadmap/human-tty-layer.md)
 - [Human trial guide](docs/trial/human-trial-guide.md)
 - [Known limitations](docs/trial/known-limitations.md)
 - [Bash compatibility](docs/compatibility/bash-capability-matrix.md)

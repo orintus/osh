@@ -77,6 +77,18 @@ fn repl_accepts_commands_and_exits() {
 }
 
 #[test]
+fn repl_renders_structured_results_human_readably() {
+    let (success, output) = run_in_pty(&[], Some("pwd\rexit\r"));
+
+    assert!(success, "{output}");
+    assert!(output.contains("[ok]"), "{output}");
+    assert!(output.contains("exit 0"), "{output}");
+    assert!(output.contains("data:"), "{output}");
+    assert!(output.contains("\"cwd\""), "{output}");
+    assert!(output.contains('\x1b'), "{output}");
+}
+
+#[test]
 fn tty_mode_runs_an_external_command() {
     let (success, output) = run_in_pty(&["--tty", "-c", "printf tty-ok"], None);
 
@@ -1079,6 +1091,8 @@ fn run_in_pty(arguments: &[&str], input: Option<&str>) -> (bool, String) {
     let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_oshell"));
     command.args(arguments);
     command.cwd(std::env::current_dir().expect("current directory"));
+    command.env("TERM", "xterm-256color");
+    command.env_remove("NO_COLOR");
     let mut child = pair
         .slave
         .spawn_command(command)
@@ -1086,19 +1100,19 @@ fn run_in_pty(arguments: &[&str], input: Option<&str>) -> (bool, String) {
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().expect("PTY reader");
     let mut writer = pair.master.take_writer().expect("PTY writer");
-    if let Some(input) = input {
-        std::thread::sleep(Duration::from_millis(300));
-        for line in input.as_bytes().split_inclusive(|byte| *byte == b'\r') {
-            writer.write_all(line).expect("write PTY input");
-            writer.flush().expect("flush PTY input");
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
     let output_thread = std::thread::spawn(move || {
         let mut output = Vec::new();
         let _ = reader.read_to_end(&mut output);
         output
     });
+    if let Some(input) = input {
+        std::thread::sleep(Duration::from_millis(300));
+        for line in input.as_bytes().split_inclusive(|byte| *byte == b'\r') {
+            writer.write_all(line).expect("write PTY input");
+            writer.flush().expect("flush PTY input");
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
     let status = child.wait().expect("wait for PTY child");
     drop(writer);
     drop(pair.master);

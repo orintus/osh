@@ -34,6 +34,7 @@ v2 frame meanings and existing MCP tool names are not renamed within
 
 - `oshell -c '<SOURCE>'`
 - Interactive `oshell` REPL
+- Human TTY syntax highlighting and deterministic completion in the REPL
 - Explicit PTY execution through `--tty` and REPL `tty`
 - Protocol v2 over `oshell serve --stdio`
 - MCP `2026-07-28` tools over `oshell --mcp` using stdio only
@@ -111,6 +112,8 @@ v2 frame meanings and existing MCP tool names are not renamed within
 - Windows
 - MCP Streamable HTTP, resources, prompts, sampling or elicitation
 - Desktop UI, automatic updates or package signing
+- IDE, LSP, tree-sitter, project-wide semantic completion or model-generated
+  inline suggestions
 
 Unsupported syntax and operations must return a structured error. They must not
 fall back to a system shell.

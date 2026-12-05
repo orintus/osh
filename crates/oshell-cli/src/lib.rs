@@ -7,6 +7,7 @@ pub mod output;
 pub mod repl;
 pub mod serve;
 pub mod session;
+pub mod tty;
 
 pub use app::run;
 pub use cli::Cli;

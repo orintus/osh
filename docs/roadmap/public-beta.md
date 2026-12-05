@@ -11,13 +11,16 @@ expanding the Bash compatibility surface.
 ## Workstreams
 
 1. **AI output contract**: ANSI/CR sanitization with raw artifact preservation.
-2. **Hang prevention**: non-TTY `interactive_required` detection.
-3. **Interface publication**: versioned protocol-v2 and MCP tool schemas.
-4. **Distribution**: archive, checksums, install verification and documented
+2. **Human TTY Layer**: implemented with shell syntax highlighting,
+   deterministic completion and structured-result rendering; remaining work is
+   final cross-platform documentation and release verification.
+3. **Hang prevention**: non-TTY `interactive_required` detection.
+4. **Interface publication**: versioned protocol-v2 and MCP tool schemas.
+5. **Distribution**: archive, checksums, install verification and documented
    rollback. Enforce the `9.5 MiB` warning and `10 MiB` failure budget.
-5. **State consistency**: product scope, README, architecture, ADRs, capability
+6. **State consistency**: product scope, README, architecture, ADRs, capability
    matrix and release notes.
-6. **Cross-platform gate**: macOS arm64 and Linux aarch64 run lifecycle,
+7. **Cross-platform gate**: macOS arm64 and Linux aarch64 run lifecycle,
    protocol, MCP and human Alpha acceptance.
 
 ## Exit Gate

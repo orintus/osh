@@ -25,6 +25,8 @@ contains ignored local editor configuration.
 first public release, `0.2.0-beta.1`. Do not infer new scope from Bash parity.
 Release binaries have a hard 10 MiB limit; run `scripts/check-size.sh` after
 release builds and report size impact when adding dependencies or features.
+Human REPL highlighting, completion and rendering are governed by ADR-0006 and
+must remain presentation-only; never add ANSI to JSON, stdio or MCP.
 
 Before architectural changes, read `docs/adr/` and
 `docs/architecture/dual-mode-shell-engine.md`.

@@ -1,5 +1,5 @@
 use std::{
-    io::Write,
+    io::{IsTerminal, Write},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -14,10 +14,16 @@ use oshell_parser::{is_incomplete, parse_posix};
 use oshell_primitives::NativePrimitiveRunner;
 use oshell_protocol::{CommandIoMode, ExecutionRequest, SessionPolicy};
 use oshell_runtime::NativeProcessRunner;
-use rustyline::{DefaultEditor, error::ReadlineError};
+use rustyline::{
+    Config, Editor, config::CompletionType, error::ReadlineError, history::FileHistory,
+};
 
 use crate::{
-    build_info::BuildInfo, error::CliError, output::write_result, session::create_session,
+    build_info::BuildInfo,
+    error::CliError,
+    output::write_result,
+    session::create_session,
+    tty::{TtyHelper, color_enabled},
 };
 
 pub async fn run(
@@ -36,12 +42,23 @@ pub async fn run(
     if let Some(parent) = history_path.parent() {
         std::fs::create_dir_all(parent).map_err(CliError::Output)?;
     }
-    let mut editor = DefaultEditor::new().map_err(|error| CliError::Repl(error.to_string()))?;
+    let config = Config::builder()
+        .completion_type(CompletionType::List)
+        .build();
+    let mut editor = Editor::<TtyHelper, FileHistory>::with_config(config)
+        .map_err(|error| CliError::Repl(error.to_string()))?;
+    editor.set_helper(Some(TtyHelper::from_session(
+        &session,
+        std::io::stdout().is_terminal() && color_enabled(),
+    )));
     let _ = editor.load_history(&history_path);
     let mut source = String::new();
     let mut last_exit = 0_u8;
 
     loop {
+        if let Some(helper) = editor.helper_mut() {
+            helper.update_context(&session);
+        }
         let prompt = format!("{}> ", session.cwd().display());
         let line = match editor.readline(&prompt) {
             Ok(line) => line,
