@@ -17,6 +17,7 @@ fish, Zsh or Bash startup files or plugin formats.
 
 - Introduce HumanTerminal as defined by ADR-0007.
 - Run standalone external commands with terminal-native stdin/stdout/stderr.
+- Stream external-only pipelines through terminal stdin/stdout/stderr.
 - Stream output while commands run.
 - Add foreground process groups, Ctrl-C, Ctrl-Z, resize and terminal
   restoration.

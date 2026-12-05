@@ -131,6 +131,14 @@ fn terminal_profile_runs_an_external_command() {
 }
 
 #[test]
+fn terminal_profile_streams_external_pipelines() {
+    let (success, output) = run_in_pty(&["-c", "printf terminal-pipe | tr a-z A-Z"], None);
+
+    assert!(success, "{output}");
+    assert!(output.contains("TERMINAL-PIPE"), "{output}");
+}
+
+#[test]
 fn emits_a_versioned_structured_result() {
     let output = osh(["--json", "-c", "printf hello"]);
 

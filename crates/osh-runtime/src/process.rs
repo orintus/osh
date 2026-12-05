@@ -322,63 +322,87 @@ async fn run_terminal(
     spec: ProcessSpec,
     registry: Option<Arc<ProcessRegistry>>,
 ) -> Result<ProcessOutput, ProcessRunError> {
-    if spec.pipeline.stages.len() != 1 {
+    if spec.stdin.is_some() {
         return Err(ProcessRunError::Spawn(
-            "terminal mode currently supports exactly one external command".to_owned(),
+            "terminal mode does not support supplied stdin".to_owned(),
         ));
     }
-    let StageCommand::External(invocation) = &spec.pipeline.stages[0].command else {
-        return Err(ProcessRunError::Spawn(
-            "terminal mode currently supports only external commands".to_owned(),
-        ));
-    };
-    if spec.pipeline.stages[0].redirects != StageRedirects::default() || spec.stdin.is_some() {
-        return Err(ProcessRunError::Spawn(
-            "terminal mode does not support redirection or supplied stdin".to_owned(),
-        ));
-    }
-
-    let mut command = Command::new(&invocation.executable);
-    command
-        .args(&invocation.arguments)
-        .current_dir(&spec.cwd)
-        .envs(&spec.environment)
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .kill_on_drop(true);
-    let mut child = command
-        .spawn()
-        .map_err(|error| ProcessRunError::Spawn(format!("{}: {error}", invocation.executable)))?;
+    let stage_count = spec.pipeline.stages.len();
+    let mut children = Vec::with_capacity(stage_count);
+    let mut previous_stdout: Option<Stdio> = None;
     let registered = RegisteredProcesses::new(registry, spec.request_id.clone());
-    registered.register(
-        child
-            .id()
-            .ok_or_else(|| ProcessRunError::Io("spawned terminal process has no id".to_owned()))?,
-        &spec.session_id,
-        &invocation.executable,
-    );
 
-    let (status, cancelled) = tokio::select! {
-        status = child.wait() => (
-            status.map_err(|error| ProcessRunError::Io(error.to_string()))?,
-            false,
-        ),
+    for (index, stage) in spec.pipeline.stages.iter().enumerate() {
+        let StageCommand::External(invocation) = &stage.command else {
+            terminate_terminal_children(&mut children).await;
+            return Err(ProcessRunError::Spawn(
+                "terminal mode currently supports only external commands".to_owned(),
+            ));
+        };
+        if stage.redirects != StageRedirects::default() {
+            terminate_terminal_children(&mut children).await;
+            return Err(ProcessRunError::Spawn(
+                "terminal pipeline redirection is not implemented yet".to_owned(),
+            ));
+        }
+
+        let is_last = index + 1 == stage_count;
+        let mut command = Command::new(&invocation.executable);
+        command
+            .args(&invocation.arguments)
+            .current_dir(&spec.cwd)
+            .envs(&spec.environment)
+            .stdin(previous_stdout.take().unwrap_or_else(Stdio::inherit))
+            .stdout(if is_last {
+                Stdio::inherit()
+            } else {
+                Stdio::piped()
+            })
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true);
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                terminate_terminal_children(&mut children).await;
+                return Err(ProcessRunError::Spawn(format!(
+                    "{}: {error}",
+                    invocation.executable
+                )));
+            }
+        };
+        registered.register(
+            child.id().ok_or_else(|| {
+                ProcessRunError::Io("spawned terminal process has no id".to_owned())
+            })?,
+            &spec.session_id,
+            &invocation.executable,
+        );
+        if !is_last {
+            let stdout = child.stdout.take().ok_or_else(|| {
+                ProcessRunError::Io("failed to capture terminal pipeline stdout".to_owned())
+            })?;
+            let fd = stdout
+                .into_owned_fd()
+                .map_err(|error| ProcessRunError::Io(error.to_string()))?;
+            previous_stdout = Some(Stdio::from(fd));
+        }
+        children.push(child);
+    }
+
+    let (statuses, cancelled) = tokio::select! {
+        statuses = wait_terminal_children(&mut children) => (statuses?, false),
         _ = spec.cancellation.cancelled() => {
-            let _ = child.kill().await;
-            (
-                child
-                    .wait()
-                    .await
-                    .map_err(|error| ProcessRunError::Io(error.to_string()))?,
-                true,
-            )
+            terminate_terminal_children(&mut children).await;
+            (Vec::new(), true)
         }
     };
     let exit_code = if cancelled {
         130
     } else {
-        normalized_exit_code(&status)
+        statuses
+            .last()
+            .map(normalized_exit_code)
+            .ok_or_else(|| ProcessRunError::Io("terminal pipeline produced no status".to_owned()))?
     };
     let failure = cancelled.then(|| {
         ExecutionFailure::new("cancelled", "command was cancelled")
@@ -391,6 +415,28 @@ async fn run_terminal(
         failure,
         hint: None,
     })
+}
+
+async fn wait_terminal_children(
+    children: &mut [Child],
+) -> Result<Vec<ExitStatus>, ProcessRunError> {
+    let mut statuses = Vec::with_capacity(children.len());
+    for child in children {
+        statuses.push(
+            child
+                .wait()
+                .await
+                .map_err(|error| ProcessRunError::Io(error.to_string()))?,
+        );
+    }
+    Ok(statuses)
+}
+
+async fn terminate_terminal_children(children: &mut [Child]) {
+    for child in children {
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+    }
 }
 
 fn run_pty(

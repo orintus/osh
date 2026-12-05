@@ -60,8 +60,9 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
 - Structured `fs.read`, `code.search`, `fs.patch`, output artifact reads, and
   explicit transaction rollback.
 - Managed workspace boundaries and read/write/execute capabilities.
-- Terminal-native execution for standalone external commands in interactive
-  sessions; Captured execution remains the default for machine interfaces.
+- Terminal-native execution for external commands and external-only pipelines
+  in interactive sessions; Captured execution remains the default for machine
+  interfaces.
 - Protocol v2 stdio serving with explicit sessions, cancellation, bounded
   concurrency, and lifecycle events.
 - Osh-owned process inspection and termination through opaque handles.

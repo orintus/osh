@@ -5,11 +5,11 @@ pub fn is_terminal_command(program: &Program) -> bool {
     let [statement] = program.statements.as_slice() else {
         return false;
     };
-    let [stage] = statement.pipeline.stages.as_slice() else {
-        return false;
-    };
-    matches!(stage.command, StageCommand::External(_))
-        && stage.redirects == StageRedirects::default()
+    !statement.pipeline.stages.is_empty()
+        && statement.pipeline.stages.iter().all(|stage| {
+            matches!(stage.command, StageCommand::External(_))
+                && stage.redirects == StageRedirects::default()
+        })
 }
 
 #[cfg(test)]
@@ -26,8 +26,16 @@ mod tests {
     }
 
     #[test]
-    fn builtins_pipelines_and_redirections_stay_captured() {
-        for source in ["pwd", "printf hi | wc -c", "ls > files.txt", "ls; pwd"] {
+    fn terminal_pipelines_run_without_command_allowlists() {
+        for source in ["printf hi | wc -c", "vim README.md | cat"] {
+            let program = parse_posix(source).expect("parse terminal pipeline");
+            assert!(is_terminal_command(&program), "{source}");
+        }
+    }
+
+    #[test]
+    fn builtins_redirections_and_sequences_stay_captured() {
+        for source in ["pwd", "ls > files.txt", "ls; pwd", "printf hi | cat > out"] {
             let program = parse_posix(source).expect("parse captured command");
             assert!(!is_terminal_command(&program), "{source}");
         }
