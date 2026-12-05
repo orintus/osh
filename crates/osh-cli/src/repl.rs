@@ -14,8 +14,11 @@ use osh_engine::{Engine, Session};
 use osh_parser::{is_incomplete, parse_posix};
 use osh_primitives::NativePrimitiveRunner;
 use osh_protocol::{CommandIoMode, ExecutionRequest, ExecutionResult, SessionPolicy};
-use osh_runtime::{NativeProcessRunner, ProcessRegistry};
-use osh_shell::{JobId, JobManager, JobState, ProgramSegment, split_program};
+use osh_runtime::{NativeProcessRunner, ProcessRegistry, TerminalControl};
+use osh_shell::{
+    JobId, JobInfo, JobManager, JobSpec, JobState, JobTransition, ProgramSegment,
+    is_stopped_result, split_program,
+};
 use rustyline::{
     Config, Editor, config::CompletionType, error::ReadlineError, history::FileHistory,
 };
@@ -45,6 +48,7 @@ pub async fn run(
 ) -> Result<u8, CliError> {
     let mut session = create_session("repl", cwd, policy)?;
     session.set_max_loop_iterations(max_loop_iterations);
+    let terminal_control = TerminalControl::initialize().ok();
     print_startup(session.cwd(), session.policy());
     let registry = Arc::new(ProcessRegistry::default());
     let engine = Engine::new(Arc::new(NativeProcessRunner::with_registry(
@@ -105,7 +109,9 @@ pub async fn run(
             continue;
         }
         let _ = editor.add_history_entry(line.as_str());
-        if let Some(exit_code) = run_job_builtin(&jobs, source.trim()).await? {
+        if let Some(exit_code) =
+            run_job_builtin(&jobs, terminal_control.as_ref(), source.trim()).await?
+        {
             last_exit = exit_code;
             source.clear();
             continue;
@@ -140,11 +146,26 @@ pub async fn run(
                 .environment
                 .insert("CLICOLOR".to_owned(), "1".to_owned());
         }
+        let request_id = request.request_id.clone();
+        let cancellation = request.cancellation.clone();
         let result = execute_request(&engine, &mut session, request).await;
         last_exit = result.exit_code;
-        write_result(&result, false)?;
+        if is_stopped_result(&result) {
+            let job_id = jobs.adopt_stopped(JobSpec {
+                command: source.trim().to_owned(),
+                session_id: session.id().clone(),
+                request_id,
+                cancellation,
+                cwd: session.cwd().to_path_buf(),
+                interactive: true,
+            });
+            println!("[{job_id}] Stopped  {}", source.trim());
+        } else {
+            write_result(&result, false)?;
+        }
         source.clear();
     }
+    jobs.shutdown().await;
     let _ = editor.save_history(&history_path);
     Ok(last_exit)
 }
@@ -182,14 +203,24 @@ async fn run_program_segments(
             let mut request = ExecutionRequest::posix(source.to_owned());
             request.timeout_ms = settings.timeout_ms;
             request.output_limit_bytes = settings.output_limit_bytes;
-            request.io_mode = CommandIoMode::Pipe;
+            let terminal_command = is_terminal_command(&segment.program);
+            request.io_mode = if terminal_command {
+                CommandIoMode::Terminal
+            } else {
+                CommandIoMode::Pipe
+            };
+            request.terminal_foreground = false;
             let request_id = request.request_id.clone();
             let cancellation = request.cancellation.clone();
             let job_id = jobs.spawn(
-                source.trim().to_owned(),
-                session.id().clone(),
-                request_id,
-                cancellation,
+                JobSpec {
+                    command: source.trim().to_owned(),
+                    session_id: session.id().clone(),
+                    request_id,
+                    cancellation,
+                    cwd: session.cwd().to_path_buf(),
+                    interactive: terminal_command,
+                },
                 async move {
                     job_engine
                         .execute_program(&mut job_session, &request, segment.program)
@@ -215,14 +246,32 @@ async fn run_program_segments(
                 .environment
                 .insert("CLICOLOR".to_owned(), "1".to_owned());
         }
+        let request_id = request.request_id.clone();
+        let cancellation = request.cancellation.clone();
         let result = execute_request(engine, session, request).await;
         last_exit = result.exit_code;
-        write_result(&result, false)?;
+        if is_stopped_result(&result) {
+            let job_id = jobs.adopt_stopped(JobSpec {
+                command: source.trim().to_owned(),
+                session_id: session.id().clone(),
+                request_id,
+                cancellation,
+                cwd: session.cwd().to_path_buf(),
+                interactive: true,
+            });
+            println!("[{job_id}] Stopped  {}", source.trim());
+        } else {
+            write_result(&result, false)?;
+        }
     }
     Ok(last_exit)
 }
 
-async fn run_job_builtin(jobs: &JobManager, source: &str) -> Result<Option<u8>, CliError> {
+async fn run_job_builtin(
+    jobs: &JobManager,
+    terminal_control: Option<&TerminalControl>,
+    source: &str,
+) -> Result<Option<u8>, CliError> {
     let arguments = source.split_whitespace().collect::<Vec<_>>();
     match arguments.as_slice() {
         ["jobs"] => {
@@ -288,6 +337,20 @@ async fn run_job_builtin(jobs: &JobManager, source: &str) -> Result<Option<u8>, 
                 }
             }
         }
+        ["fg"] => foreground_latest_job(jobs, terminal_control).await,
+        ["fg", specifier] => {
+            let Some(id) = parse_job_id(specifier) else {
+                return Ok(Some(1));
+            };
+            foreground_job(jobs, terminal_control, id).await
+        }
+        ["bg"] => background_latest_job(jobs).await,
+        ["bg", specifier] => {
+            let Some(id) = parse_job_id(specifier) else {
+                return Ok(Some(1));
+            };
+            background_job(jobs, id).await
+        }
         ["kill", specifier] => {
             let Some(id) = parse_job_id(specifier) else {
                 return Ok(Some(1));
@@ -320,6 +383,118 @@ async fn run_job_builtin(jobs: &JobManager, source: &str) -> Result<Option<u8>, 
         }
         _ => Ok(None),
     }
+}
+
+async fn foreground_latest_job(
+    jobs: &JobManager,
+    terminal_control: Option<&TerminalControl>,
+) -> Result<Option<u8>, CliError> {
+    let Some(info) = latest_job(jobs, |job| {
+        matches!(job.state, JobState::Stopped | JobState::Running)
+    }) else {
+        eprintln!("osh: no current job");
+        return Ok(Some(1));
+    };
+    foreground_job(jobs, terminal_control, info.id).await
+}
+
+async fn foreground_job(
+    jobs: &JobManager,
+    terminal_control: Option<&TerminalControl>,
+    id: JobId,
+) -> Result<Option<u8>, CliError> {
+    let info = match jobs.inspect(id) {
+        Ok(info) => info,
+        Err(error) => {
+            eprintln!("osh: {error}");
+            return Ok(Some(1));
+        }
+    };
+    if info.state == JobState::Done {
+        println!("[{id}] exit {}", info.exit_code.unwrap_or(1));
+        return Ok(Some(info.exit_code.unwrap_or(1)));
+    }
+    let Some(process_group) = info.process_group else {
+        eprintln!("osh: job `{id}` has no process group");
+        return Ok(Some(1));
+    };
+    let Some(control) = terminal_control else {
+        eprintln!("osh: terminal job control is unavailable");
+        return Ok(Some(1));
+    };
+    let _foreground = match (*control).foreground(process_group) {
+        Ok(guard) => guard,
+        Err(error) => {
+            eprintln!("osh: {error}");
+            return Ok(Some(1));
+        }
+    };
+    if info.state == JobState::Stopped
+        && let Err(error) = jobs.resume(id).await
+    {
+        eprintln!("osh: {error}");
+        return Ok(Some(1));
+    }
+    match jobs.wait_transition(id).await {
+        Ok(JobTransition::Finished(result)) => {
+            let exit_code = result.exit_code;
+            write_result(&result, false)?;
+            Ok(Some(exit_code))
+        }
+        Ok(JobTransition::Stopped) => {
+            println!("[{id}] Stopped  {}", info.command);
+            Ok(Some(148))
+        }
+        Err(error) => {
+            eprintln!("osh: {error}");
+            Ok(Some(1))
+        }
+    }
+}
+
+async fn background_latest_job(jobs: &JobManager) -> Result<Option<u8>, CliError> {
+    let Some(info) = latest_job(jobs, |job| job.state == JobState::Stopped) else {
+        eprintln!("osh: no stopped job");
+        return Ok(Some(1));
+    };
+    background_job(jobs, info.id).await
+}
+
+async fn background_job(jobs: &JobManager, id: JobId) -> Result<Option<u8>, CliError> {
+    let info = match jobs.inspect(id) {
+        Ok(info) => info,
+        Err(error) => {
+            eprintln!("osh: {error}");
+            return Ok(Some(1));
+        }
+    };
+    match info.state {
+        JobState::Done => {
+            eprintln!("osh: job `{id}` has already finished");
+            Ok(Some(1))
+        }
+        JobState::Running => {
+            println!("[{id}] already running");
+            Ok(Some(0))
+        }
+        JobState::Stopped => match jobs.resume(id).await {
+            Ok(()) => {
+                println!("[{id}] continued  {}", info.command);
+                Ok(Some(0))
+            }
+            Err(error) => {
+                eprintln!("osh: {error}");
+                Ok(Some(1))
+            }
+        },
+    }
+}
+
+fn latest_job(jobs: &JobManager, predicate: impl Fn(&JobInfo) -> bool) -> Option<JobInfo> {
+    jobs.list()
+        .into_iter()
+        .filter(predicate)
+        .max_by_key(|job| (job.started_at_ms, job.id))
 }
 
 fn parse_job_id(specifier: &str) -> Option<JobId> {

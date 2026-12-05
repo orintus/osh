@@ -31,6 +31,7 @@ osh-shell = { path = "crates/osh-shell" }
 
 # 核心异步与系统底层库
 tokio = { version = "1", features = ["full"] }
+signal-hook = "0.3"
 nix = { version = "0.31", features = ["process", "signal", "fs", "term"] }
 os_pipe = "1"
 portable-pty = "0.9"

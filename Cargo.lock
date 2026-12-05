@@ -838,6 +838,7 @@ dependencies = [
  "osh-protocol",
  "portable-pty",
  "sha2",
+ "signal-hook",
  "thiserror 2.0.21",
  "tokio",
 ]

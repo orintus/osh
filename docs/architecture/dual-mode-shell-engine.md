@@ -66,6 +66,11 @@ AI-first 是最高设计原则，优先级与验证方式见
 `osh-protocol` 是稳定的编译期边界。Runtime 实现协议中的 OS-facing traits，
 Engine 与 Primitives 不直接依赖具体进程或 PTY 实现。
 
+Terminal profile 的作业控制由三部分组成：`osh-shell` 保存用户可见的 job
+状态；Runtime 负责单一管道进程组、`tcsetpgrp`、停止/继续状态和最终 reap；
+`ProcessRegistry` 只暴露 Osh 自己启动的 opaque process handle 与 request
+映射。REPL 不直接操作系统 PID。
+
 结构化操作不经过 `osh-parser`：schema-bound 请求由协议层校验并直接构造
 Execution IR。这一路径是 AI 的主路径。
 

@@ -318,6 +318,56 @@ fn scenario_5_repl_cancel_and_one_shot_pty_cleanup() {
         &[(Duration::from_millis(500), b"q".as_slice())],
     );
     assert!(pager.0, "{}", pager.1);
+
+    let job_control = run_in_pty(
+        &binary,
+        &[],
+        directory.path(),
+        &[
+            (Duration::from_millis(350), b"sleep 30\r".as_slice()),
+            (Duration::from_millis(350), b"\x1a".as_slice()),
+            (Duration::from_millis(300), b"jobs\r".as_slice()),
+            (Duration::from_millis(300), b"bg\r".as_slice()),
+            (Duration::from_millis(300), b"fg\r".as_slice()),
+            (Duration::from_millis(300), b"\x03".as_slice()),
+            (Duration::from_millis(300), b"true\r".as_slice()),
+            (Duration::from_millis(300), b"exit\r".as_slice()),
+        ],
+    );
+    assert!(job_control.0, "{}", job_control.1);
+    assert!(job_control.1.contains("[%1] Stopped"), "{}", job_control.1);
+    assert!(
+        job_control.1.contains("[%1] continued"),
+        "{}",
+        job_control.1
+    );
+
+    for (name, disown) in [("tracked-job", false), ("disowned-job", true)] {
+        let pid_file = directory.path().join(format!("{name}.pid"));
+        let executable = directory.path().join(name);
+        write_executable(
+            &executable,
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$$\" > '{}'\nsleep 30\n",
+                pid_file.display()
+            ),
+        );
+        let command = format!("./{name} &\r");
+        let mut writes = vec![(Duration::from_millis(400), command.as_bytes())];
+        if disown {
+            writes.push((Duration::from_millis(300), b"disown %1\r".as_slice()));
+        }
+        writes.push((Duration::from_millis(300), b"exit\r".as_slice()));
+        let cleanup =
+            run_in_pty_waiting_for_file(&binary, &[], directory.path(), &writes, &pid_file);
+        assert!(cleanup.0, "{}", cleanup.1);
+        let process_group = fs::read_to_string(&pid_file)
+            .expect("read background job pid")
+            .trim()
+            .parse::<u32>()
+            .expect("parse background job pid");
+        wait_for_no_process_group(process_group);
+    }
 }
 
 #[test]
@@ -716,6 +766,26 @@ fn run_in_pty(
     cwd: &Path,
     writes: &[(Duration, &[u8])],
 ) -> (bool, String) {
+    run_in_pty_inner(binary, arguments, cwd, writes, None)
+}
+
+fn run_in_pty_waiting_for_file(
+    binary: &Path,
+    arguments: &[&str],
+    cwd: &Path,
+    writes: &[(Duration, &[u8])],
+    readiness_file: &Path,
+) -> (bool, String) {
+    run_in_pty_inner(binary, arguments, cwd, writes, Some(readiness_file))
+}
+
+fn run_in_pty_inner(
+    binary: &Path,
+    arguments: &[&str],
+    cwd: &Path,
+    writes: &[(Duration, &[u8])],
+    readiness_file: Option<&Path>,
+) -> (bool, String) {
     let state_directory = TempDirectory::new("pty-state");
     let system = native_pty_system();
     let pair = system
@@ -749,6 +819,17 @@ fn run_in_pty(
         thread::sleep(*delay);
         writer.write_all(bytes).expect("write PTY input");
         writer.flush().expect("flush PTY input");
+        if let Some(readiness_file) = readiness_file {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !readiness_file.exists() {
+                assert!(
+                    Instant::now() < deadline,
+                    "PTY readiness file was not created: {}",
+                    readiness_file.display()
+                );
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
     }
 
     let deadline = Instant::now() + Duration::from_secs(10);

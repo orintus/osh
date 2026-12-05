@@ -6,6 +6,7 @@ use crate::{BoxFuture, ProcessHandle, RequestId, SessionId};
 #[serde(rename_all = "snake_case")]
 pub enum ProcessState {
     Running,
+    Stopped,
     Exiting,
 }
 
@@ -41,6 +42,17 @@ pub struct ProcessKillResult {
     pub signal: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessSignal {
+    Continue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessWaitOutcome {
+    Exited { exit_code: u8 },
+    Stopped,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessControlError {
     pub code: String,
@@ -68,4 +80,17 @@ pub trait ProcessController: Send + Sync {
         handle: &'a ProcessHandle,
         force: bool,
     ) -> BoxFuture<'a, Result<ProcessKillResult, ProcessControlError>>;
+
+    fn send_signal<'a>(
+        &'a self,
+        session_id: &'a SessionId,
+        request_id: &'a RequestId,
+        signal: ProcessSignal,
+    ) -> BoxFuture<'a, Result<usize, ProcessControlError>>;
+
+    fn wait_request<'a>(
+        &'a self,
+        session_id: &'a SessionId,
+        request_id: &'a RequestId,
+    ) -> BoxFuture<'a, Result<ProcessWaitOutcome, ProcessControlError>>;
 }

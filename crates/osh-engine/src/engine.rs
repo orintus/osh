@@ -477,6 +477,7 @@ impl Engine {
                 .map(std::path::Path::to_path_buf),
             artifact_dir: Some(session.artifact_dir().to_path_buf()),
             io_mode: request.io_mode,
+            terminal_foreground: request.terminal_foreground,
             cancellation: request.cancellation.clone(),
             timeout_ms: request.timeout_ms,
             output_limit_bytes: request.output_limit_bytes,
@@ -484,7 +485,12 @@ impl Engine {
 
         match self.process_runner.run(spec).await {
             Ok(output) => {
-                let failure = output.failure.clone();
+                let failure = output.failure.clone().or_else(|| {
+                    output.stopped.then(|| {
+                        ExecutionFailure::new("job_stopped", "command was stopped")
+                            .with_hint("use `jobs`, then `fg %N` or `bg %N` to continue")
+                    })
+                });
                 let ok = output.exit_code == 0 && failure.is_none();
                 ExecutionResult {
                     protocol_version: osh_protocol::PROTOCOL_VERSION,

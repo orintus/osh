@@ -4,7 +4,7 @@ use std::{
     fs::{File, OpenOptions},
     io::{IsTerminal, Read, Write},
     path::{Path, PathBuf},
-    process::{ExitStatus, Stdio},
+    process::{Command as StdCommand, ExitStatus, Stdio},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -19,8 +19,8 @@ use crossterm::{
 use os_pipe::{PipeReader, pipe};
 use osh_protocol::{
     BoxFuture, CommandIoMode, ExecutionFailure, FileRedirect, OutputArtifact, OutputCapture,
-    OutputLimits, ProcessOutput, ProcessRunError, ProcessRunner, ProcessSpec, RequestId, SessionId,
-    StageCommand, StageRedirects,
+    OutputLimits, ProcessOutput, ProcessRunError, ProcessRunner, ProcessSpec, ProcessState,
+    RequestId, SessionId, StageCommand, StageRedirects,
 };
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::{
@@ -31,7 +31,7 @@ use tokio::{
 
 use sha2::{Digest, Sha256};
 
-use crate::ProcessRegistry;
+use crate::{ProcessRegistry, TerminalControl};
 
 static ARTIFACT_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -311,6 +311,7 @@ async fn run_native(
 
     Ok(ProcessOutput {
         exit_code,
+        stopped: false,
         stdout,
         stderr,
         failure,
@@ -330,24 +331,26 @@ async fn run_terminal(
     let stage_count = spec.pipeline.stages.len();
     let mut children = Vec::with_capacity(stage_count);
     let mut previous_stdout: Option<Stdio> = None;
-    let registered = RegisteredProcesses::new(registry, spec.request_id.clone());
+    let mut registered = RegisteredProcesses::new(registry, spec.request_id.clone());
+    let mut process_group = None;
+    let mut pids = Vec::with_capacity(stage_count);
 
     for (index, stage) in spec.pipeline.stages.iter().enumerate() {
         let StageCommand::External(invocation) = &stage.command else {
-            terminate_terminal_children(&mut children).await;
+            cleanup_terminal_group(process_group, &pids).await;
             return Err(ProcessRunError::Spawn(
                 "terminal mode currently supports only external commands".to_owned(),
             ));
         };
         if stage.redirects != StageRedirects::default() {
-            terminate_terminal_children(&mut children).await;
+            cleanup_terminal_group(process_group, &pids).await;
             return Err(ProcessRunError::Spawn(
                 "terminal pipeline redirection is not implemented yet".to_owned(),
             ));
         }
 
         let is_last = index + 1 == stage_count;
-        let mut command = Command::new(&invocation.executable);
+        let mut command = StdCommand::new(&invocation.executable);
         command
             .args(&invocation.arguments)
             .current_dir(&spec.cwd)
@@ -358,58 +361,89 @@ async fn run_terminal(
             } else {
                 Stdio::piped()
             })
-            .stderr(Stdio::inherit())
-            .kill_on_drop(true);
+            .stderr(Stdio::inherit());
+        if !spec.inherit_environment {
+            command.env_clear();
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(i32::try_from(process_group.unwrap_or(0)).map_err(|error| {
+                ProcessRunError::Io(format!("process group is out of range: {error}"))
+            })?);
+        }
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) => {
-                terminate_terminal_children(&mut children).await;
+                cleanup_terminal_group(process_group, &pids).await;
                 return Err(ProcessRunError::Spawn(format!(
                     "{}: {error}",
                     invocation.executable
                 )));
             }
         };
-        registered.register(
-            child.id().ok_or_else(|| {
-                ProcessRunError::Io("spawned terminal process has no id".to_owned())
-            })?,
-            &spec.session_id,
-            &invocation.executable,
-        );
+        let pid = child.id();
+        let group = process_group.unwrap_or(pid);
+        process_group = Some(group);
+        pids.push(pid);
+        registered.register_grouped(pid, &spec.session_id, group, &invocation.executable);
         if !is_last {
             let stdout = child.stdout.take().ok_or_else(|| {
                 ProcessRunError::Io("failed to capture terminal pipeline stdout".to_owned())
             })?;
-            let fd = stdout
-                .into_owned_fd()
-                .map_err(|error| ProcessRunError::Io(error.to_string()))?;
+            let fd = std::os::fd::OwnedFd::from(stdout);
             previous_stdout = Some(Stdio::from(fd));
         }
         children.push(child);
     }
 
-    let (statuses, cancelled) = tokio::select! {
-        statuses = wait_terminal_children(&mut children) => (statuses?, false),
+    let process_group = process_group.ok_or_else(|| {
+        ProcessRunError::Io("terminal pipeline produced no process group".to_owned())
+    })?;
+    let _foreground = if spec.terminal_foreground {
+        Some(
+            TerminalControl::current()
+                .and_then(|control| control.foreground(process_group))
+                .map_err(|error| ProcessRunError::Io(error.to_string()))?,
+        )
+    } else {
+        None
+    };
+    let wait_pids = pids.clone();
+    let mut wait_task =
+        tokio::task::spawn_blocking(move || wait_terminal_group(process_group, wait_pids));
+    let (outcome, cancelled) = tokio::select! {
+        result = &mut wait_task => {
+            (result.map_err(|error| ProcessRunError::Io(error.to_string()))??, false)
+        }
         _ = spec.cancellation.cancelled() => {
-            terminate_terminal_children(&mut children).await;
-            (Vec::new(), true)
+            terminate_terminal_group(process_group);
+            (
+                (&mut wait_task)
+                    .await
+                    .map_err(|error| ProcessRunError::Io(error.to_string()))??,
+                true,
+            )
         }
     };
-    let exit_code = if cancelled {
-        130
-    } else {
-        statuses
-            .last()
-            .map(normalized_exit_code)
-            .ok_or_else(|| ProcessRunError::Io("terminal pipeline produced no status".to_owned()))?
-    };
+    drop(children);
+    if let Some(registry) = registered.registry.as_ref() {
+        registry.unregister_pids(&spec.request_id, &outcome.exited_pids);
+    }
+    if outcome.stopped.is_some() {
+        registered.keep();
+        if let Some(registry) = registered.registry.as_ref() {
+            registry.mark_request_state(&spec.request_id, ProcessState::Stopped);
+        }
+    }
+    let exit_code = if cancelled { 130 } else { outcome.exit_code };
     let failure = cancelled.then(|| {
         ExecutionFailure::new("cancelled", "command was cancelled")
             .with_hint("no retry is necessary unless the operation was required")
     });
     Ok(ProcessOutput {
         exit_code,
+        stopped: outcome.stopped.is_some(),
         stdout: OutputCapture::empty(),
         stderr: OutputCapture::empty(),
         failure,
@@ -417,26 +451,85 @@ async fn run_terminal(
     })
 }
 
-async fn wait_terminal_children(
-    children: &mut [Child],
-) -> Result<Vec<ExitStatus>, ProcessRunError> {
-    let mut statuses = Vec::with_capacity(children.len());
-    for child in children {
-        statuses.push(
-            child
-                .wait()
-                .await
-                .map_err(|error| ProcessRunError::Io(error.to_string()))?,
-        );
-    }
-    Ok(statuses)
+struct TerminalWaitOutcome {
+    exit_code: u8,
+    stopped: Option<i32>,
+    exited_pids: Vec<u32>,
 }
 
-async fn terminate_terminal_children(children: &mut [Child]) {
-    for child in children {
-        let _ = child.kill().await;
-        let _ = child.wait().await;
+fn wait_terminal_group(
+    process_group: u32,
+    mut pending: Vec<u32>,
+) -> Result<TerminalWaitOutcome, ProcessRunError> {
+    use nix::{
+        errno::Errno,
+        sys::wait::{WaitPidFlag, WaitStatus, waitpid},
+        unistd::Pid,
+    };
+
+    let process_group =
+        i32::try_from(process_group).map_err(|error| ProcessRunError::Io(error.to_string()))?;
+    let mut final_status = 1;
+    let mut exited_pids = Vec::new();
+    while !pending.is_empty() {
+        let status = match waitpid(
+            Pid::from_raw(-process_group),
+            Some(WaitPidFlag::WUNTRACED | WaitPidFlag::WCONTINUED),
+        ) {
+            Ok(status) => status,
+            Err(Errno::EINTR) => continue,
+            Err(error) => {
+                return Err(ProcessRunError::Io(format!(
+                    "failed to wait for terminal process group {process_group}: {error}"
+                )));
+            }
+        };
+        match status {
+            WaitStatus::Exited(pid, code) => {
+                final_status = u8::try_from(code).unwrap_or((code.rem_euclid(256)) as u8);
+                exited_pids.push(pid.as_raw() as u32);
+                pending.retain(|pending_pid| *pending_pid != pid.as_raw() as u32);
+            }
+            WaitStatus::Signaled(pid, signal, _) => {
+                final_status = u8::try_from(128 + signal as i32).unwrap_or(255);
+                exited_pids.push(pid.as_raw() as u32);
+                pending.retain(|pending_pid| *pending_pid != pid.as_raw() as u32);
+            }
+            WaitStatus::Stopped(_, signal) => {
+                return Ok(TerminalWaitOutcome {
+                    exit_code: u8::try_from(128 + signal as i32).unwrap_or(148),
+                    stopped: Some(signal as i32),
+                    exited_pids,
+                });
+            }
+            WaitStatus::Continued(_) => {}
+            _ => {}
+        }
     }
+    Ok(TerminalWaitOutcome {
+        exit_code: final_status,
+        stopped: None,
+        exited_pids,
+    })
+}
+
+fn terminate_terminal_group(process_group: u32) {
+    use nix::{
+        sys::signal::{Signal, killpg},
+        unistd::Pid,
+    };
+    if let Ok(process_group) = i32::try_from(process_group) {
+        let _ = killpg(Pid::from_raw(process_group), Signal::SIGKILL);
+    }
+}
+
+async fn cleanup_terminal_group(process_group: Option<u32>, pids: &[u32]) {
+    let Some(process_group) = process_group else {
+        return;
+    };
+    terminate_terminal_group(process_group);
+    let pids = pids.to_vec();
+    let _ = tokio::task::spawn_blocking(move || wait_terminal_group(process_group, pids)).await;
 }
 
 fn run_pty(
@@ -583,6 +676,7 @@ fn run_pty(
     });
     Ok(ProcessOutput {
         exit_code,
+        stopped: false,
         stdout: OutputCapture::empty(),
         stderr: OutputCapture::empty(),
         failure,
@@ -593,6 +687,7 @@ fn run_pty(
 struct RegisteredProcesses {
     registry: Option<Arc<ProcessRegistry>>,
     request_id: RequestId,
+    keep_on_drop: bool,
 }
 
 impl RegisteredProcesses {
@@ -600,6 +695,7 @@ impl RegisteredProcesses {
         Self {
             registry,
             request_id,
+            keep_on_drop: false,
         }
     }
 
@@ -613,11 +709,35 @@ impl RegisteredProcesses {
             );
         }
     }
+
+    fn register_grouped(
+        &self,
+        pid: u32,
+        session_id: &SessionId,
+        process_group: u32,
+        executable: &str,
+    ) {
+        if let Some(registry) = &self.registry {
+            registry.register_grouped(
+                session_id.clone(),
+                self.request_id.clone(),
+                pid,
+                process_group,
+                executable.to_owned(),
+            );
+        }
+    }
+
+    fn keep(&mut self) {
+        self.keep_on_drop = true;
+    }
 }
 
 impl Drop for RegisteredProcesses {
     fn drop(&mut self) {
-        if let Some(registry) = &self.registry {
+        if !self.keep_on_drop
+            && let Some(registry) = &self.registry
+        {
             registry.unregister_request(&self.request_id);
         }
     }
@@ -1207,6 +1327,7 @@ mod tests {
             io_mode: CommandIoMode::Pipe,
             timeout_ms: 10_000,
             output_limit_bytes: 1024,
+            terminal_foreground: false,
         });
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(30)).await;

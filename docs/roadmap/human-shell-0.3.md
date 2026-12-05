@@ -1,6 +1,6 @@
 # Milestone: 0.3.0 — Fish-Class Human Shell
 
-- 状态：`0.3.0-alpha.1`；Terminal profile 与基础后台作业已实现，完整作业控制进行中
+- 状态：`0.3.0-alpha.1`；Terminal profile 与 Human REPL 作业控制已实现
 - 基线：`0.2.0-beta.1`
 - 目标：Human REPL 可作为 fish 的日常替代，但不兼容 fish 配置或脚本
 
@@ -34,12 +34,17 @@ Implemented in the current development slice:
 - Human REPL background jobs, `jobs`, `wait`, `disown` and `kill %N`.
 - `kill %N` accepts only Osh-owned process groups; `-9` selects SIGKILL.
 - Background jobs use the shared Engine and isolated cloned Session state.
+- One terminal pipeline uses one Osh-owned process group.
+- Ctrl-Z stops the foreground group; `fg`, `bg` and SIGCONT restore or keep it
+  running with the correct terminal ownership.
+- Background terminal reads follow SIGTTIN and can be foregrounded.
+- Shell exit and disown cleanup tracked process groups without descendants.
 
 Still open in this workstream:
 
-- `fg`, `bg`, Ctrl-Z, foreground terminal ownership and SIGCONT.
-- SIGTTIN/SIGTTOU behavior for interactive background jobs.
 - Shell-exit policy and detached survival for disowned jobs.
+- Job control inside non-interactive scripts.
+- User-selectable signal names beyond the current job-control set.
 
 ### Current validation
 

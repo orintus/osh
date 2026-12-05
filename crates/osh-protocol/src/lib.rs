@@ -20,7 +20,7 @@ pub use policy::{Capability, SecurityProfile, SessionPolicy};
 pub use primitive::{PrimitiveContext, PrimitiveError, PrimitiveOutput, PrimitiveRunner};
 pub use process::{
     ProcessControlError, ProcessController, ProcessInfo, ProcessKillResult, ProcessOperation,
-    ProcessState,
+    ProcessSignal, ProcessState, ProcessWaitOutcome,
 };
 pub use request::{
     CommandIoMode, DEFAULT_OUTPUT_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, ExecutionRequest, OutputLimits,

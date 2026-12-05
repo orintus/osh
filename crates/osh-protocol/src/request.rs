@@ -61,6 +61,8 @@ pub struct ExecutionRequest {
     pub output_limit_bytes: usize,
     #[serde(default = "default_io_mode")]
     pub io_mode: CommandIoMode,
+    #[serde(skip, default = "default_terminal_foreground")]
+    pub terminal_foreground: bool,
     #[serde(skip)]
     pub cancellation: Cancellation,
 }
@@ -79,6 +81,7 @@ impl ExecutionRequest {
             timeout_ms: DEFAULT_TIMEOUT_MS,
             output_limit_bytes: DEFAULT_OUTPUT_LIMIT_BYTES,
             io_mode: CommandIoMode::Pipe,
+            terminal_foreground: true,
             cancellation: Cancellation::new(),
         }
     }
@@ -94,6 +97,7 @@ impl ExecutionRequest {
             timeout_ms: DEFAULT_TIMEOUT_MS,
             output_limit_bytes: DEFAULT_OUTPUT_LIMIT_BYTES,
             io_mode: CommandIoMode::Pipe,
+            terminal_foreground: true,
             cancellation: Cancellation::new(),
         }
     }
@@ -134,6 +138,10 @@ const fn default_output_limit_bytes() -> usize {
 
 const fn default_io_mode() -> CommandIoMode {
     CommandIoMode::Pipe
+}
+
+const fn default_terminal_foreground() -> bool {
+    true
 }
 
 fn default_request_id() -> RequestId {

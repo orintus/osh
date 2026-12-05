@@ -2,13 +2,15 @@ use std::{
     collections::BTreeMap,
     fmt,
     future::Future,
+    path::{Path, PathBuf},
     str::FromStr,
     sync::{Arc, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use osh_protocol::{
-    Cancellation, ExecutionResult, ProcessController, Program, RequestId, SessionId,
+    Cancellation, ExecutionFailure, ExecutionResult, OutputCapture, ProcessController,
+    ProcessSignal, ProcessWaitOutcome, Program, RequestId, SessionId,
 };
 use thiserror::Error;
 use tokio::sync::watch;
@@ -58,12 +60,29 @@ pub struct JobInfo {
     pub process_group: Option<u32>,
     pub started_at_ms: u64,
     pub exit_code: Option<u8>,
+    pub interactive: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobKillResult {
     pub signal: String,
     pub processes_signaled: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobTransition {
+    Stopped,
+    Finished(Box<ExecutionResult>),
+}
+
+#[derive(Debug, Clone)]
+pub struct JobSpec {
+    pub command: String,
+    pub session_id: SessionId,
+    pub request_id: RequestId,
+    pub cancellation: Cancellation,
+    pub cwd: PathBuf,
+    pub interactive: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +122,10 @@ pub enum JobError {
     UnknownJob(JobId),
     #[error("job `{0}` has already finished")]
     AlreadyFinished(JobId),
+    #[error("job `{0}` is stopped")]
+    Stopped(JobId),
+    #[error("job `{0}` is not resumable in the foreground")]
+    ForegroundUnsupported(JobId),
     #[error("process control is unavailable")]
     ProcessControlUnavailable,
     #[error("process control failed: {0}")]
@@ -124,6 +147,7 @@ impl JobManager {
             inner: Arc::new(Mutex::new(JobTable {
                 next_id: 1,
                 jobs: BTreeMap::new(),
+                disowned: BTreeMap::new(),
             })),
             process_controller: None,
         }
@@ -135,19 +159,13 @@ impl JobManager {
             inner: Arc::new(Mutex::new(JobTable {
                 next_id: 1,
                 jobs: BTreeMap::new(),
+                disowned: BTreeMap::new(),
             })),
             process_controller: Some(process_controller),
         }
     }
 
-    pub fn spawn<F>(
-        &self,
-        command: impl Into<String>,
-        session_id: SessionId,
-        request_id: RequestId,
-        cancellation: Cancellation,
-        task: F,
-    ) -> JobId
+    pub fn spawn<F>(&self, spec: JobSpec, task: F) -> JobId
     where
         F: Future<Output = ExecutionResult> + Send + 'static,
     {
@@ -159,13 +177,16 @@ impl JobManager {
             table.jobs.insert(
                 id,
                 Job {
-                    session_id,
-                    request_id,
-                    command: command.into(),
+                    session_id: spec.session_id,
+                    request_id: spec.request_id,
+                    command: spec.command,
                     state: JobState::Running,
                     started_at_ms: unix_time_ms(),
                     exit_code: None,
-                    cancellation,
+                    cwd: spec.cwd,
+                    interactive: spec.interactive,
+                    cancellation: spec.cancellation,
+                    completion_tx: completion_tx.clone(),
                     completion,
                 },
             );
@@ -174,10 +195,15 @@ impl JobManager {
         let inner = self.inner.clone();
         tokio::spawn(async move {
             let result = task.await;
+            let stopped = is_stopped_result(&result);
             if let Ok(mut table) = inner.lock()
                 && let Some(job) = table.jobs.get_mut(&id)
             {
-                job.state = JobState::Done;
+                job.state = if stopped {
+                    JobState::Stopped
+                } else {
+                    JobState::Done
+                };
                 job.exit_code = Some(result.exit_code);
             }
             let _ = completion_tx.send(Some(result));
@@ -200,6 +226,7 @@ impl JobManager {
                     process_group: process.as_ref().map(|process| process.process_group),
                     started_at_ms: job.started_at_ms,
                     exit_code: job.exit_code,
+                    interactive: job.interactive,
                 }
             })
             .collect()
@@ -217,10 +244,18 @@ impl JobManager {
             process_group: process.as_ref().map(|process| process.process_group),
             started_at_ms: job.started_at_ms,
             exit_code: job.exit_code,
+            interactive: job.interactive,
         })
     }
 
     pub async fn wait(&self, id: JobId) -> Result<ExecutionResult, JobError> {
+        match self.wait_transition(id).await? {
+            JobTransition::Finished(result) => Ok(*result),
+            JobTransition::Stopped => Err(JobError::Stopped(id)),
+        }
+    }
+
+    pub async fn wait_transition(&self, id: JobId) -> Result<JobTransition, JobError> {
         let mut completion = {
             let table = self.lock();
             table
@@ -239,8 +274,11 @@ impl JobManager {
                 .await
                 .map_err(|_| JobError::UnknownJob(id))?;
         };
+        if is_stopped_result(&result) {
+            return Ok(JobTransition::Stopped);
+        }
         self.lock().jobs.remove(&id);
-        Ok(result)
+        Ok(JobTransition::Finished(Box::new(result)))
     }
 
     pub async fn wait_all(&self) -> Vec<(JobId, ExecutionResult)> {
@@ -256,15 +294,125 @@ impl JobManager {
 
     pub fn disown(&self, id: JobId) -> Result<JobInfo, JobError> {
         let info = self.inspect(id)?;
-        self.lock()
-            .jobs
-            .remove(&id)
-            .ok_or(JobError::UnknownJob(id))?;
+        let mut table = self.lock();
+        let job = table.jobs.remove(&id).ok_or(JobError::UnknownJob(id))?;
+        table.disowned.insert(id, job);
         Ok(info)
     }
 
+    pub async fn shutdown(&self) {
+        let (tracked, disowned, controller) = {
+            let table = self.lock();
+            (
+                table.jobs.values().cloned().collect::<Vec<_>>(),
+                table.disowned.values().cloned().collect::<Vec<_>>(),
+                self.process_controller.clone(),
+            )
+        };
+        let jobs = tracked.into_iter().chain(disowned).collect::<Vec<_>>();
+        for job in &jobs {
+            if let Some(controller) = &controller {
+                for process in controller
+                    .list(&job.session_id)
+                    .into_iter()
+                    .filter(|process| process.request_id == job.request_id)
+                {
+                    let _ = controller
+                        .kill(&job.session_id, &process.handle, true)
+                        .await;
+                }
+            } else {
+                job.cancellation.cancel();
+            }
+        }
+        if let Some(controller) = controller {
+            for job in &jobs {
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    controller.wait_request(&job.session_id, &job.request_id),
+                )
+                .await;
+            }
+        }
+        let mut table = self.lock();
+        table.jobs.clear();
+        table.disowned.clear();
+    }
+
+    pub fn adopt_stopped(&self, spec: JobSpec) -> JobId {
+        let (completion_tx, completion) = watch::channel(Some(stopped_result(
+            &spec.session_id,
+            &spec.request_id,
+            &spec.cwd,
+        )));
+        let mut table = self.lock();
+        let id = JobId(table.next_id);
+        table.next_id = table.next_id.saturating_add(1);
+        table.jobs.insert(
+            id,
+            Job {
+                session_id: spec.session_id,
+                request_id: spec.request_id,
+                command: spec.command,
+                state: JobState::Stopped,
+                started_at_ms: unix_time_ms(),
+                exit_code: Some(148),
+                cwd: spec.cwd,
+                interactive: true,
+                cancellation: spec.cancellation,
+                completion_tx,
+                completion,
+            },
+        );
+        id
+    }
+
+    pub async fn resume(&self, id: JobId) -> Result<(), JobError> {
+        let (session_id, request_id, cwd, interactive, state, completion_tx) = {
+            let table = self.lock();
+            let job = table.jobs.get(&id).ok_or(JobError::UnknownJob(id))?;
+            (
+                job.session_id.clone(),
+                job.request_id.clone(),
+                job.cwd.clone(),
+                job.interactive,
+                job.state,
+                job.completion_tx.clone(),
+            )
+        };
+        if state == JobState::Done {
+            return Err(JobError::AlreadyFinished(id));
+        }
+        if !interactive {
+            return Err(JobError::ForegroundUnsupported(id));
+        }
+        if state == JobState::Running {
+            return Ok(());
+        }
+        let controller = self
+            .process_controller
+            .as_ref()
+            .ok_or(JobError::ProcessControlUnavailable)?
+            .clone();
+        controller
+            .send_signal(&session_id, &request_id, ProcessSignal::Continue)
+            .await
+            .map_err(|error| {
+                JobError::ProcessControl(format!("{}: {}", error.code, error.message))
+            })?;
+        {
+            let mut table = self.lock();
+            let job = table.jobs.get_mut(&id).ok_or(JobError::UnknownJob(id))?;
+            job.state = JobState::Running;
+            job.exit_code = None;
+        }
+        let _ = completion_tx.send(None);
+        self.spawn_waiter(id, session_id, request_id, cwd, completion_tx, controller);
+        Ok(())
+    }
+
     pub async fn kill(&self, id: JobId, force: bool) -> Result<JobKillResult, JobError> {
-        let (session_id, request_id, cancellation, state) = {
+        let (session_id, request_id, cancellation, state, cwd, completion_tx) = {
             let table = self.lock();
             let job = table.jobs.get(&id).ok_or(JobError::UnknownJob(id))?;
             (
@@ -272,6 +420,8 @@ impl JobManager {
                 job.request_id.clone(),
                 job.cancellation.clone(),
                 job.state,
+                job.cwd.clone(),
+                job.completion_tx.clone(),
             )
         };
         if state == JobState::Done {
@@ -311,6 +461,26 @@ impl JobManager {
                 }
             }
         }
+        if state == JobState::Stopped {
+            let _ = controller
+                .send_signal(&session_id, &request_id, ProcessSignal::Continue)
+                .await;
+            {
+                let mut table = self.lock();
+                if let Some(job) = table.jobs.get_mut(&id) {
+                    job.state = JobState::Running;
+                }
+            }
+            let _ = completion_tx.send(None);
+            self.spawn_waiter(
+                id,
+                session_id,
+                request_id,
+                cwd,
+                completion_tx,
+                controller.clone(),
+            );
+        }
         Ok(JobKillResult {
             signal: signal.to_owned(),
             processes_signaled,
@@ -323,6 +493,45 @@ impl JobManager {
             .list(&job.session_id)
             .into_iter()
             .find(|process| process.request_id == job.request_id)
+    }
+
+    fn spawn_waiter(
+        &self,
+        id: JobId,
+        session_id: SessionId,
+        request_id: RequestId,
+        cwd: PathBuf,
+        completion_tx: watch::Sender<Option<ExecutionResult>>,
+        controller: Arc<dyn ProcessController>,
+    ) {
+        let inner = self.inner.clone();
+        tokio::spawn(async move {
+            let outcome = controller.wait_request(&session_id, &request_id).await;
+            let (state, exit_code, result) = match outcome {
+                Ok(ProcessWaitOutcome::Exited { exit_code }) => (
+                    JobState::Done,
+                    Some(exit_code),
+                    finished_result(&session_id, &request_id, &cwd, exit_code),
+                ),
+                Ok(ProcessWaitOutcome::Stopped) => (
+                    JobState::Stopped,
+                    Some(148),
+                    stopped_result(&session_id, &request_id, &cwd),
+                ),
+                Err(error) => (
+                    JobState::Done,
+                    Some(1),
+                    failed_result(&session_id, &request_id, &cwd, error),
+                ),
+            };
+            if let Ok(mut table) = inner.lock()
+                && let Some(job) = table.jobs.get_mut(&id)
+            {
+                job.state = state;
+                job.exit_code = exit_code;
+            }
+            let _ = completion_tx.send(Some(result));
+        });
     }
 
     fn lock(&self) -> MutexGuard<'_, JobTable> {
@@ -350,8 +559,10 @@ impl fmt::Debug for JobManager {
 struct JobTable {
     next_id: u64,
     jobs: BTreeMap<JobId, Job>,
+    disowned: BTreeMap<JobId, Job>,
 }
 
+#[derive(Clone)]
 struct Job {
     session_id: SessionId,
     request_id: RequestId,
@@ -359,8 +570,87 @@ struct Job {
     state: JobState,
     started_at_ms: u64,
     exit_code: Option<u8>,
+    cwd: PathBuf,
+    interactive: bool,
     cancellation: Cancellation,
+    completion_tx: watch::Sender<Option<ExecutionResult>>,
     completion: watch::Receiver<Option<ExecutionResult>>,
+}
+
+#[must_use]
+pub fn is_stopped_result(result: &ExecutionResult) -> bool {
+    result
+        .failure
+        .as_ref()
+        .is_some_and(|failure| failure.code == "job_stopped")
+}
+
+fn stopped_result(session_id: &SessionId, request_id: &RequestId, cwd: &Path) -> ExecutionResult {
+    ExecutionResult {
+        protocol_version: osh_protocol::PROTOCOL_VERSION,
+        session_id: Some(session_id.clone()),
+        request_id: Some(request_id.clone()),
+        ok: false,
+        exit_code: 148,
+        cwd: cwd.to_path_buf(),
+        duration_ms: 0,
+        stdout: OutputCapture::empty(),
+        stderr: OutputCapture::empty(),
+        data: None,
+        failure: Some(
+            ExecutionFailure::new("job_stopped", "command was stopped")
+                .with_hint("use `jobs`, then `fg %N` or `bg %N` to continue"),
+        ),
+        hint: None,
+    }
+}
+
+fn finished_result(
+    session_id: &SessionId,
+    request_id: &RequestId,
+    cwd: &Path,
+    exit_code: u8,
+) -> ExecutionResult {
+    ExecutionResult {
+        protocol_version: osh_protocol::PROTOCOL_VERSION,
+        session_id: Some(session_id.clone()),
+        request_id: Some(request_id.clone()),
+        ok: exit_code == 0,
+        exit_code,
+        cwd: cwd.to_path_buf(),
+        duration_ms: 0,
+        stdout: OutputCapture::empty(),
+        stderr: OutputCapture::empty(),
+        data: None,
+        failure: None,
+        hint: None,
+    }
+}
+
+fn failed_result(
+    session_id: &SessionId,
+    request_id: &RequestId,
+    cwd: &Path,
+    error: osh_protocol::ProcessControlError,
+) -> ExecutionResult {
+    ExecutionResult {
+        protocol_version: osh_protocol::PROTOCOL_VERSION,
+        session_id: Some(session_id.clone()),
+        request_id: Some(request_id.clone()),
+        ok: false,
+        exit_code: 1,
+        cwd: cwd.to_path_buf(),
+        duration_ms: 0,
+        stdout: OutputCapture::empty(),
+        stderr: OutputCapture::empty(),
+        data: None,
+        failure: Some(ExecutionFailure {
+            code: error.code,
+            message: error.message,
+            hint: error.hint,
+        }),
+        hint: None,
+    }
 }
 
 fn unix_time_ms() -> u64 {
@@ -381,16 +671,20 @@ mod tests {
     };
     use tokio::sync::Notify;
 
-    use super::{JobError, JobManager, JobState, ProgramSegment, split_program};
+    use super::{JobError, JobManager, JobSpec, JobState, ProgramSegment, split_program};
 
     #[tokio::test]
     async fn assigns_ids_and_reports_completion() {
         let jobs = JobManager::new();
         let id = jobs.spawn(
-            "printf first",
-            SessionId::new("test-session"),
-            RequestId::new("test-request"),
-            Cancellation::new(),
+            JobSpec {
+                command: "printf first".to_owned(),
+                session_id: SessionId::new("test-session"),
+                request_id: RequestId::new("test-request"),
+                cancellation: Cancellation::new(),
+                cwd: PathBuf::from("/"),
+                interactive: true,
+            },
             async { execution_result(7) },
         );
 
@@ -408,10 +702,14 @@ mod tests {
         let completed = std::sync::Arc::new(Notify::new());
         let task_completed = completed.clone();
         let id = jobs.spawn(
-            "slow background command",
-            SessionId::new("test-session"),
-            RequestId::new("test-request"),
-            Cancellation::new(),
+            JobSpec {
+                command: "slow background command".to_owned(),
+                session_id: SessionId::new("test-session"),
+                request_id: RequestId::new("test-request"),
+                cancellation: Cancellation::new(),
+                cwd: PathBuf::from("/"),
+                interactive: true,
+            },
             async move {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 task_completed.notify_one();
@@ -432,10 +730,14 @@ mod tests {
         let jobs = JobManager::new();
         for exit_code in [0, 2] {
             jobs.spawn(
-                format!("command {exit_code}"),
-                SessionId::new("test-session"),
-                RequestId::new(format!("request-{exit_code}")),
-                Cancellation::new(),
+                JobSpec {
+                    command: format!("command {exit_code}"),
+                    session_id: SessionId::new("test-session"),
+                    request_id: RequestId::new(format!("request-{exit_code}")),
+                    cancellation: Cancellation::new(),
+                    cwd: PathBuf::from("/"),
+                    interactive: true,
+                },
                 async move { execution_result(exit_code) },
             );
         }

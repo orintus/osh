@@ -19,6 +19,7 @@ pub struct ProcessSpec {
     pub stdin: Option<Vec<u8>>,
     pub workspace_root: Option<PathBuf>,
     pub io_mode: CommandIoMode,
+    pub terminal_foreground: bool,
     pub artifact_dir: Option<PathBuf>,
     pub cancellation: Cancellation,
     pub timeout_ms: u64,
@@ -28,6 +29,7 @@ pub struct ProcessSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessOutput {
     pub exit_code: u8,
+    pub stopped: bool,
     pub stdout: OutputCapture,
     pub stderr: OutputCapture,
     pub failure: Option<ExecutionFailure>,

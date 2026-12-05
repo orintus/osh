@@ -5,8 +5,8 @@ use std::io::IsTerminal;
 use osh_engine::Engine;
 use osh_parser::parse_posix;
 use osh_primitives::NativePrimitiveRunner;
-use osh_protocol::{Capability, CommandIoMode, ExecutionRequest, SessionPolicy};
-use osh_runtime::NativeProcessRunner;
+use osh_protocol::{Capability, CommandIoMode, ExecutionRequest, ProcessController, SessionPolicy};
+use osh_runtime::{NativeProcessRunner, ProcessRegistry, TerminalControl};
 
 use crate::{
     build_info::BuildInfo,
@@ -96,12 +96,19 @@ pub async fn run(cli: Cli) -> Result<u8, CliError> {
     };
     let mut session = create_session("local", &session_cwd, policy)?;
     session.set_max_loop_iterations(cli.max_loop_iterations);
-    let engine = Engine::new(Arc::new(NativeProcessRunner::default()))
-        .with_primitives(Arc::new(NativePrimitiveRunner));
+    let registry = Arc::new(ProcessRegistry::default());
+    let engine = Engine::new(Arc::new(NativeProcessRunner::with_registry(
+        registry.clone(),
+    )))
+    .with_primitives(Arc::new(NativePrimitiveRunner));
     let terminal = !cli.json
         && std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
         && parse_posix(&source).is_ok_and(|program| is_terminal_command(&program));
+    let _terminal_control = terminal
+        .then(TerminalControl::initialize)
+        .transpose()
+        .map_err(|error| CliError::Repl(error.to_string()))?;
     let mut request = ExecutionRequest::posix(source);
     request.timeout_ms = cli.timeout_ms;
     request.output_limit_bytes = cli.output_limit_bytes;
@@ -111,6 +118,15 @@ pub async fn run(cli: Cli) -> Result<u8, CliError> {
         CommandIoMode::Pipe
     };
     let result = engine.execute(&mut session, &request).await;
+    if result
+        .failure
+        .as_ref()
+        .is_some_and(|failure| failure.code == "job_stopped")
+    {
+        for process in registry.list(session.id()) {
+            let _ = registry.kill(session.id(), &process.handle, true).await;
+        }
+    }
     write_result(&result, cli.json)?;
     Ok(result.exit_code)
 }

@@ -27,6 +27,8 @@ const BUILTINS: &[&str] = &[
     "tx.commit",
     "tx.rollback",
     "jobs",
+    "fg",
+    "bg",
     "wait",
     "disown",
     "kill",

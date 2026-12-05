@@ -13,6 +13,7 @@ os_pipe.workspace = true
 portable-pty.workspace = true
 crossterm.workspace = true
 sha2.workspace = true
+signal-hook.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 

@@ -103,6 +103,43 @@ fn repl_kills_a_background_job_by_handle() {
 }
 
 #[test]
+fn repl_suspends_resumes_and_foregrounds_a_job() {
+    let (_, output) = run_in_pty(
+        &[],
+        Some("sleep 30\r\x1a\rjobs\rbg\rjobs\rfg\r\x03\rexit\r"),
+    );
+
+    assert!(output.contains("[%1] Stopped"), "{output}");
+    assert!(output.contains("[%1] Stopped  sleep 30"), "{output}");
+    assert!(output.contains("[%1] continued"), "{output}");
+    assert!(output.contains("[%1] Running"), "{output}");
+}
+
+#[test]
+fn repl_suspends_a_terminal_pipeline_as_one_job() {
+    let (_, output) = run_in_pty(&[], Some("sleep 30 | cat\r\x1a\rjobs\rfg\r\x03\rexit\r"));
+
+    assert!(output.contains("[%1] Stopped"), "{output}");
+    assert!(output.contains("sleep 30 | cat"), "{output}");
+}
+
+#[test]
+fn background_terminal_read_stops_and_can_be_foregrounded() {
+    let directory = TempDirectory::new("background-reader");
+    let reader = directory.path().join("reader");
+    write_executable(
+        &reader,
+        "#!/bin/sh\nIFS= read -r line || exit 1\nprintf 'read:%s\\n' \"$line\"\n",
+    );
+    let input = format!("{} &\rjobs\rfg %1\rhello\r\rexit\r", reader.display());
+    let (success, output) = run_in_pty(&[], Some(&input));
+
+    assert!(success, "{output}");
+    assert!(output.contains("[%1] Stopped"), "{output}");
+    assert!(output.contains("read:hello"), "{output}");
+}
+
+#[test]
 fn repl_renders_structured_results_human_readably() {
     let (success, output) = run_in_pty(&[], Some("pwd\rexit\r"));
 
@@ -1243,8 +1280,18 @@ fn run_in_pty(arguments: &[&str], input: Option<&str>) -> (bool, String) {
     if let Some(input) = input {
         std::thread::sleep(Duration::from_millis(300));
         for line in input.as_bytes().split_inclusive(|byte| *byte == b'\r') {
-            writer.write_all(line).expect("write PTY input");
-            writer.flush().expect("flush PTY input");
+            if let Err(error) = writer.write_all(line) {
+                if error.raw_os_error() == Some(5) {
+                    break;
+                }
+                panic!("write PTY input: {error}");
+            }
+            if let Err(error) = writer.flush() {
+                if error.raw_os_error() == Some(5) {
+                    break;
+                }
+                panic!("flush PTY input: {error}");
+            }
             std::thread::sleep(Duration::from_millis(500));
         }
     }
@@ -1281,4 +1328,13 @@ impl Drop for TempDirectory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+fn write_executable(path: &Path, source: &str) {
+    fs::write(path, source).expect("write executable");
+    let mut permissions = fs::metadata(path)
+        .expect("executable metadata")
+        .permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+    fs::set_permissions(path, permissions).expect("mark executable");
 }
