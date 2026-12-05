@@ -601,6 +601,7 @@ fn operator_at(input: &str) -> Option<(&str, usize, bool)> {
         (">>", false),
         ("|", true),
         (";", true),
+        ("&", true),
         (">", false),
         ("<", false),
     ] {

@@ -115,6 +115,21 @@ impl Engine {
                     .collect(),
             ),
         };
+        if program
+            .statements
+            .iter()
+            .any(|statement| statement.background)
+        {
+            return failed_result(
+                session,
+                2,
+                ExecutionFailure::new(
+                    "background_not_available",
+                    "background jobs are not available in this build",
+                )
+                .with_hint("run the command in the foreground until job control is enabled"),
+            );
+        }
 
         let mut last_result = None;
         let mut should_run = true;

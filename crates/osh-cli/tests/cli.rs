@@ -139,6 +139,21 @@ fn terminal_profile_streams_external_pipelines() {
 }
 
 #[test]
+fn background_syntax_fails_until_job_control_is_available() {
+    let output = osh(["--json", "-c", "printf background &"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    let result: Value = serde_json::from_slice(&output.stdout).expect("structured result");
+    assert_eq!(result["failure"]["code"], "background_not_available");
+    assert!(
+        result["hint"]
+            .as_str()
+            .expect("background hint")
+            .contains("foreground")
+    );
+}
+
+#[test]
 fn emits_a_versioned_structured_result() {
     let output = osh(["--json", "-c", "printf hello"]);
 
@@ -223,7 +238,7 @@ fn pipeline_exit_code_comes_from_the_last_stage() {
 
 #[test]
 fn unsupported_operators_return_a_structured_parse_error() {
-    let output = osh(["--json", "-c", "printf hello & printf world"]);
+    let output = osh(["--json", "-c", "printf hello ( printf world"]);
 
     assert_eq!(output.status.code(), Some(2));
     let result: Value = serde_json::from_slice(&output.stdout).expect("structured result");

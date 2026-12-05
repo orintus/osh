@@ -30,6 +30,8 @@ pub struct Statement {
     pub pipeline: Pipeline,
     #[serde(default)]
     pub connector: Connector,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +55,7 @@ impl Program {
                     }],
                 },
                 connector: Connector::Always,
+                background: false,
             }],
         }
     }
@@ -68,6 +71,7 @@ impl Program {
                     }],
                 },
                 connector: Connector::Always,
+                background: false,
             }],
         }
     }
@@ -83,6 +87,7 @@ impl Program {
                     }],
                 },
                 connector: Connector::Always,
+                background: false,
             }],
         }
     }
@@ -93,6 +98,7 @@ impl Program {
             statements: vec![Statement {
                 pipeline: Pipeline { stages },
                 connector: Connector::Always,
+                background: false,
             }],
         }
     }
@@ -259,5 +265,38 @@ impl CommandInvocation {
             executable: executable.into(),
             arguments,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Program, SessionOperation};
+
+    #[test]
+    fn statement_background_defaults_to_false_for_older_json() {
+        let program: Program = serde_json::from_value(serde_json::json!({
+            "statements": [{
+                "pipeline": {
+                    "stages": [{
+                        "command": {
+                            "type": "builtin",
+                            "op": "pwd"
+                        },
+                        "redirects": {}
+                    }]
+                }
+            }]
+        }))
+        .expect("older IR JSON");
+
+        assert_eq!(program, Program::builtin(SessionOperation::Pwd));
+    }
+
+    #[test]
+    fn foreground_background_field_is_omitted_from_json() {
+        let value =
+            serde_json::to_value(Program::builtin(SessionOperation::Pwd)).expect("serialize IR");
+
+        assert!(value["statements"][0].get("background").is_none());
     }
 }

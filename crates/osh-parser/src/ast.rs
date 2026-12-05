@@ -9,6 +9,7 @@ pub struct Program {
 pub struct Statement {
     pub pipeline: Pipeline,
     pub connector: Connector,
+    pub background: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

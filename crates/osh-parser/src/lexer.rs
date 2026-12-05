@@ -41,6 +41,7 @@ pub enum TokenKind {
     Word(String),
     Pipe,
     Sequence,
+    Background,
     AndIf,
     OrIf,
     RedirectInput,
@@ -162,15 +163,16 @@ pub fn lex(source: &str) -> Result<Vec<Token>, ParseError> {
             }
             '&' => {
                 push_word(&mut tokens, &mut current, &mut word_started, offset);
-                if !chars.peek().is_some_and(|(_, next)| *next == '&') {
-                    return Err(ParseError::UnsupportedOperator {
-                        operator: '&',
-                        offset,
-                    });
+                let and_if = chars.peek().is_some_and(|(_, next)| *next == '&');
+                if and_if {
+                    chars.next();
                 }
-                chars.next();
                 tokens.push(Token {
-                    kind: TokenKind::AndIf,
+                    kind: if and_if {
+                        TokenKind::AndIf
+                    } else {
+                        TokenKind::Background
+                    },
                     offset,
                 });
             }
@@ -382,16 +384,25 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unimplemented_operators() {
-        let error =
-            lex("printf a & printf b").expect_err("background operators are not implemented");
+    fn distinguishes_background_and_and_if() {
+        let tokens = lex("printf a & printf b && printf c").expect("valid shell syntax");
+        let kinds = tokens
+            .into_iter()
+            .map(|token| token.kind)
+            .collect::<Vec<_>>();
 
         assert_eq!(
-            error,
-            ParseError::UnsupportedOperator {
-                operator: '&',
-                offset: 9
-            }
+            kinds,
+            [
+                TokenKind::Word("printf".to_owned()),
+                TokenKind::Word("a".to_owned()),
+                TokenKind::Background,
+                TokenKind::Word("printf".to_owned()),
+                TokenKind::Word("b".to_owned()),
+                TokenKind::AndIf,
+                TokenKind::Word("printf".to_owned()),
+                TokenKind::Word("c".to_owned()),
+            ]
         );
     }
 

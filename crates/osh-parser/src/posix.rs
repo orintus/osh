@@ -17,6 +17,7 @@ pub fn parse_posix(source: &str) -> Result<Program, ParseError> {
 
 fn parse_tokens(tokens: &[Token]) -> Result<ast::Program, ParseError> {
     let mut statements = Vec::new();
+    let mut and_or_start = 0;
     let mut stages = Vec::new();
     let mut words = Vec::new();
     let mut redirects = StageRedirects::default();
@@ -47,7 +48,10 @@ fn parse_tokens(tokens: &[Token]) -> Result<ast::Program, ParseError> {
                 redirects.stdin_data = Some(body.clone());
                 index += 1;
             }
-            kind @ (TokenKind::Sequence | TokenKind::AndIf | TokenKind::OrIf) => {
+            kind @ (TokenKind::Sequence
+            | TokenKind::Background
+            | TokenKind::AndIf
+            | TokenKind::OrIf) => {
                 if words.is_empty() && stages.is_empty() {
                     if matches!(kind, TokenKind::Sequence) {
                         index += 1;
@@ -68,13 +72,22 @@ fn parse_tokens(tokens: &[Token]) -> Result<ast::Program, ParseError> {
                         stages: std::mem::take(&mut stages),
                     },
                     connector: match kind {
-                        TokenKind::Sequence => ast::Connector::Always,
+                        TokenKind::Sequence | TokenKind::Background => ast::Connector::Always,
                         TokenKind::AndIf => ast::Connector::And,
                         TokenKind::OrIf => ast::Connector::Or,
                         _ => unreachable!(),
                     },
+                    background: false,
                 });
+                if matches!(kind, TokenKind::Background) {
+                    for statement in &mut statements[and_or_start..] {
+                        statement.background = true;
+                    }
+                }
                 index += 1;
+                if matches!(kind, TokenKind::Sequence | TokenKind::Background) {
+                    and_or_start = statements.len();
+                }
             }
             kind @ (TokenKind::RedirectInput
             | TokenKind::RedirectOutput
@@ -132,6 +145,7 @@ fn parse_tokens(tokens: &[Token]) -> Result<ast::Program, ParseError> {
         statements.push(ast::Statement {
             pipeline: Pipeline { stages },
             connector: ast::Connector::Always,
+            background: false,
         });
     }
     if statements.is_empty() {
@@ -264,6 +278,25 @@ mod tests {
             program.statements[2].connector,
             osh_protocol::Connector::Always
         );
+    }
+
+    #[test]
+    fn marks_and_or_lists_as_background() {
+        let program =
+            parse_posix("true && printf background & printf foreground").expect("background list");
+
+        assert_eq!(program.statements.len(), 3);
+        assert!(program.statements[0].background);
+        assert!(program.statements[1].background);
+        assert!(!program.statements[2].background);
+    }
+
+    #[test]
+    fn parses_trailing_background_marker() {
+        let program = parse_posix("printf background &").expect("trailing background marker");
+
+        assert_eq!(program.statements.len(), 1);
+        assert!(program.statements[0].background);
     }
 
     #[test]

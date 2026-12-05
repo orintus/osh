@@ -15,6 +15,7 @@ pub fn lower_program(program: ast::Program) -> Result<Program, ParseError> {
                 ast::Connector::And => Connector::And,
                 ast::Connector::Or => Connector::Or,
             },
+            background: statement.background,
         });
     }
     Ok(Program::statements(statements))
