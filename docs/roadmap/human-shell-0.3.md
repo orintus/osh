@@ -48,16 +48,18 @@ Still open in this workstream:
 
 ### Current validation
 
-The interactive background-job slice passed the complete
+The Human REPL job-control slice passed the complete
 `scripts/acceptance.sh` gate on both targets:
 
-- macOS arm64: ten rounds, fd `9 -> 9`, RSS approximately `6.0-6.45 MiB`,
-  release binary 3.31 MiB.
+- macOS arm64: ten rounds, fd `9 -> 9`, RSS approximately `5.92-6.45 MiB`,
+  release binary 3.34 MiB.
 - Linux arm64 Debian 13.7 via Lima `build-dev`: ten rounds, fd `9 -> 9`,
-  RSS approximately `5.48-5.91 MiB`, release binary 3.82 MiB.
+  RSS approximately `5.54-6.03 MiB`, release binary 3.88 MiB.
 
 The gate included workspace tests, Clippy, release-size checks, six acceptance
-scenarios per round and the 100-command resource stress.
+scenarios per round and the 100-command resource stress. The PTY scenario
+covered Ctrl-Z, `fg`, `bg`, SIGCONT, SIGTTIN, a foregrounded terminal pipeline,
+and no residual process groups after tracked or disowned jobs at shell exit.
 
 ## Workstream 2: Daily Shell Language
 
