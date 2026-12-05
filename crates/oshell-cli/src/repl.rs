@@ -15,7 +15,9 @@ use oshell_protocol::{CommandIoMode, ExecutionRequest, SessionPolicy};
 use oshell_runtime::NativeProcessRunner;
 use rustyline::{DefaultEditor, error::ReadlineError};
 
-use crate::{error::CliError, output::write_result, session::create_session};
+use crate::{
+    build_info::BuildInfo, error::CliError, output::write_result, session::create_session,
+};
 
 pub async fn run(
     cwd: &Path,
@@ -26,6 +28,7 @@ pub async fn run(
 ) -> Result<u8, CliError> {
     let mut session = create_session("repl", cwd, policy)?;
     session.set_max_loop_iterations(max_loop_iterations);
+    print_startup(session.cwd(), session.policy());
     let runner = NativeProcessRunner;
     let primitives = NativePrimitiveRunner;
     let engine = Engine::new(&runner).with_primitives(&primitives);
@@ -98,6 +101,25 @@ pub async fn run(
     }
     let _ = editor.save_history(&history_path);
     Ok(last_exit)
+}
+
+fn print_startup(cwd: &Path, policy: &SessionPolicy) {
+    let profile = match policy.profile() {
+        oshell_protocol::SecurityProfile::Local => "local",
+        oshell_protocol::SecurityProfile::Managed => "managed",
+    };
+    let workspace = policy
+        .workspace_root()
+        .map_or_else(|| "<none>".to_owned(), |path| path.display().to_string());
+    println!("Oshell {} (early alpha)", BuildInfo::current().version);
+    println!("profile: {profile}");
+    println!("cwd: {}", cwd.display());
+    println!("workspace: {workspace}");
+    println!(
+        "known limitations: incomplete Bash compatibility; managed execution is not an OS sandbox; Windows is unsupported"
+    );
+    println!("diagnostics: run `oshell doctor`; see docs/trial/known-limitations.md");
+    println!();
 }
 
 fn history_path() -> Result<PathBuf, CliError> {

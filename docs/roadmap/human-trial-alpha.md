@@ -1,6 +1,6 @@
 # Milestone: 0.2.0-alpha.1 — Human Trial Alpha
 
-- 状态：门禁验证中；先完成可重放验收和剩余 Alpha 缺口，暂不开始真人试用
+- 状态：已达到（2026-12-04），并完成一轮真人试用，全部验收通过
 - 目标平台：macOS 真人试用；Linux 必须通过同一套构建与测试
 
 ## 1. 试用目标
@@ -128,3 +128,12 @@ MCP、OS 沙箱还是更多 Bash 兼容，而不是预先猜测。
 - Linux 资源检查通过：文件描述符每轮保持 `9 → 9`，短驻会话 RSS 约稳定在
   5.5 MiB，无子进程残留。验证过程中发现并修复了 Linux PTY 结束后因父进程
   持有 slave fd 而挂起的问题；REPL 与 `--tty` 测试已恢复为常驻测试。
+- `oshell` REPL 启动时显示 Alpha 状态、security profile、cwd 和已知限制。
+- `doctor` 检查 config、policy、PATH、临时目录写入、PTY，以及 `cargo`、
+  `git`、`less` 依赖；必需检查失败时返回退出码 1 和稳定 `doctor_failed`
+  错误。
+- CLI 参数错误和应用启动错误均返回稳定 code/hint；`--json` 模式输出统一的
+  `{"error":{"code","message","hint"}}` 对象。执行与原语错误在未提供专用提示
+  时也有稳定的默认修复 hint。
+- 真人试用（2026-12-04）：已完成一轮完整试用，全部验收场景通过，未发现阻塞
+  继续试用或修复的 P0/P1 问题。

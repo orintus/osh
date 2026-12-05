@@ -759,6 +759,12 @@ fn assert_result_failed(label: &str, response: &Value, code: &str) {
         response["result"]["failure"]["code"], code,
         "{label} returned the wrong failure: {response:#}"
     );
+    assert!(
+        response["result"]["failure"]["hint"]
+            .as_str()
+            .is_some_and(|hint| !hint.is_empty()),
+        "{label} did not return an actionable hint: {response:#}"
+    );
 }
 
 fn write_executable(path: &Path, source: &str) {

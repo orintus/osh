@@ -36,10 +36,11 @@ pub struct PrimitiveError {
 impl PrimitiveError {
     #[must_use]
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        let code = code.into();
         Self {
-            code: code.into(),
+            hint: default_hint(&code).map(str::to_owned),
+            code,
             message: message.into(),
-            hint: None,
         }
     }
 
@@ -48,6 +49,21 @@ impl PrimitiveError {
         self.hint = Some(hint.into());
         self
     }
+}
+
+fn default_hint(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "artifact_not_found" => "rerun the command unless its output is still required",
+        "invalid_artifact_id" => "use the opaque artifact id from the original result",
+        "patch_ambiguous" | "patch_no_match" => {
+            "read the latest file content and retry with unique exact context"
+        }
+        "path_not_found" | "path_resolution_failed" | "path_outside_workspace" => {
+            "verify the path, cwd, and managed workspace boundary"
+        }
+        "primitive_task_failed" => "retry the operation; report the failure if it persists",
+        _ => "retry the operation; report the failure if it persists",
+    })
 }
 
 pub trait PrimitiveRunner: Send + Sync {

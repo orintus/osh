@@ -29,7 +29,34 @@ fn reports_detailed_build_and_doctor_information() {
     let doctor = oshell(["doctor", "--json"]);
     let report: Value = serde_json::from_slice(&doctor.stdout).expect("doctor JSON");
     assert!(report["build"]["version"].as_str().is_some());
+    assert_eq!(report["config"]["ok"], true);
+    assert_eq!(report["config"]["startup_files"], "not loaded");
+    assert_eq!(report["policy"]["ok"], true);
+    assert_eq!(report["path"]["ok"], true);
+    assert_eq!(report["temp"]["ok"], true);
     assert!(report["pty"]["ok"].is_boolean());
+    assert_eq!(report["dependencies"].as_array().map(Vec::len), Some(3));
+}
+
+#[test]
+fn doctor_fails_closed_when_required_dependencies_are_missing() {
+    let output = Command::new(env!("CARGO_BIN_EXE_oshell"))
+        .args(["doctor", "--json"])
+        .env("PATH", "")
+        .output()
+        .expect("run degraded doctor");
+
+    assert_eq!(output.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&output.stdout).expect("doctor failure JSON");
+    assert_eq!(report["ok"], false);
+    assert_eq!(report["path"]["ok"], false);
+    assert_eq!(report["failure"]["code"], "doctor_failed");
+    assert!(
+        report["failure"]["hint"]
+            .as_str()
+            .expect("doctor hint")
+            .contains("oshell doctor")
+    );
 }
 
 #[test]
@@ -37,6 +64,12 @@ fn repl_accepts_commands_and_exits() {
     let (success, output) = run_in_pty(&[], Some("printf repl-ok\rexit\r"));
 
     assert!(success, "{output}");
+    assert!(
+        output.contains("Oshell 0.2.0-alpha.1 (early alpha)"),
+        "{output}"
+    );
+    assert!(output.contains("profile: local"), "{output}");
+    assert!(output.contains("known limitations:"), "{output}");
     assert!(output.contains("repl-ok"), "{output}");
 }
 
@@ -58,6 +91,45 @@ fn emits_a_versioned_structured_result() {
     assert_eq!(result["ok"], true);
     assert_eq!(result["exit_code"], 0);
     assert_eq!(result["stdout"]["text"], "hello");
+}
+
+#[test]
+fn cli_failures_have_stable_json_codes_and_hints() {
+    let application_failure = oshell(["--json", "--managed", "-c", "printf hello"]);
+    assert_eq!(application_failure.status.code(), Some(2));
+    let application_error: Value =
+        serde_json::from_slice(&application_failure.stdout).expect("application error JSON");
+    assert_eq!(
+        application_error["error"]["code"],
+        "managed_workspace_required"
+    );
+    assert!(
+        application_error["error"]["hint"]
+            .as_str()
+            .expect("application hint")
+            .contains("--workspace-root")
+    );
+
+    let parse_failure = oshell(["--json", "--managed", "--workspace-root"]);
+    assert_eq!(parse_failure.status.code(), Some(2));
+    let parse_error: Value =
+        serde_json::from_slice(&parse_failure.stdout).expect("parse error JSON");
+    assert_eq!(parse_error["error"]["code"], "invalid_cli_arguments");
+    assert!(
+        parse_error["error"]["hint"]
+            .as_str()
+            .expect("parse hint")
+            .contains("oshell --help")
+    );
+
+    let human_failure = oshell(["--managed", "-c", "printf hello"]);
+    assert_eq!(human_failure.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&human_failure.stderr);
+    assert!(
+        stderr.contains("oshell: managed_workspace_required:"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("hint:"), "{stderr}");
 }
 
 #[test]

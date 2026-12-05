@@ -45,10 +45,16 @@ pub async fn run(cli: Cli) -> Result<u8, CliError> {
     };
     if let Some(action) = cli.action {
         return match action {
-            Action::Doctor => {
-                doctor::run(cli.json)?;
-                Ok(0)
-            }
+            Action::Doctor => doctor::run(
+                &doctor::DoctorSettings {
+                    cwd: &session_cwd,
+                    policy: &policy,
+                    timeout_ms: cli.timeout_ms,
+                    output_limit_bytes: cli.output_limit_bytes,
+                    max_loop_iterations: cli.max_loop_iterations,
+                },
+                cli.json,
+            ),
             Action::Serve { stdio: true } => {
                 serve_stdio(&session_cwd, policy).await?;
                 Ok(0)

@@ -71,10 +71,11 @@ pub struct ExecutionFailure {
 impl ExecutionFailure {
     #[must_use]
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        let code = code.into();
         Self {
-            code: code.into(),
+            hint: default_hint(&code).map(str::to_owned),
+            code,
             message: message.into(),
-            hint: None,
         }
     }
 
@@ -83,4 +84,27 @@ impl ExecutionFailure {
         self.hint = Some(hint.into());
         self
     }
+}
+
+fn default_hint(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "cancelled" => "retry only if the command is still required",
+        "empty_for" | "empty_program" => "provide a command or a non-empty loop input",
+        "expansion_error" => "quote literal operators and verify referenced variables",
+        "invalid_cd" => "verify the target directory and current workspace",
+        "invalid_export" => "use `NAME=VALUE` with a non-empty variable name",
+        "loop_limit_exceeded" => "reduce iterations or raise `--max-loop-iterations`",
+        "parse_error" => "run `oshell --help` and correct the command syntax",
+        "policy_denied" | "policy_error" | "path_outside_workspace" => {
+            "run `oshell doctor` and verify managed capabilities and workspace paths"
+        }
+        "primitive_runner_unavailable" => "report the missing primitive runner configuration",
+        "process_io_error" => "check terminal, pipe, and process cleanup support",
+        "redirection_error" => "verify redirection paths and managed write capabilities",
+        "spawn_error" => "verify the executable name, PATH, and execute capability",
+        "timeout" => "reduce the workload, exit interactive input, or raise `--timeout-ms`",
+        "transaction_error" => "verify the active transaction and filesystem permissions",
+        "unsupported_command_context" => "run the command in a supported standalone context",
+        _ => "run `oshell doctor`; report the error if it persists",
+    })
 }

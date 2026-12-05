@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Write};
 
 use thiserror::Error;
 
@@ -24,6 +24,8 @@ pub enum CliError {
     Repl(String),
     #[error("failed to serialize JSON result: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("{0}")]
+    InvalidArguments(String),
 }
 
 impl CliError {
@@ -33,9 +35,73 @@ impl CliError {
             Self::MissingCommand
             | Self::ConflictingModes
             | Self::ManagedWorkspaceRootRequired
-            | Self::ServeRequiresStdio => 2,
+            | Self::ServeRequiresStdio
+            | Self::InvalidArguments(_) => 2,
             Self::CurrentDirectory(_) | Self::Session(_) | Self::Output(_) | Self::Json(_) => 1,
             Self::Input(_) | Self::Repl(_) => 1,
         }
+    }
+
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::MissingCommand => "missing_command",
+            Self::ConflictingModes => "conflicting_modes",
+            Self::ManagedWorkspaceRootRequired => "managed_workspace_required",
+            Self::ServeRequiresStdio => "serve_requires_stdio",
+            Self::CurrentDirectory(_) => "current_directory_unavailable",
+            Self::Session(_) => "session_error",
+            Self::Output(_) => "output_error",
+            Self::Input(_) => "input_error",
+            Self::Repl(_) => "repl_error",
+            Self::Json(_) => "json_error",
+            Self::InvalidArguments(_) => "invalid_cli_arguments",
+        }
+    }
+
+    #[must_use]
+    pub const fn hint(&self) -> &'static str {
+        match self {
+            Self::MissingCommand => "pass `-c '<SOURCE>'` or run `oshell` for the REPL",
+            Self::ConflictingModes => "use either `-c` or a subcommand, not both",
+            Self::ManagedWorkspaceRootRequired => {
+                "add `--workspace-root <PATH>` and explicit capability flags"
+            }
+            Self::ServeRequiresStdio => "run `oshell serve --stdio`",
+            Self::CurrentDirectory(_) => "run from an accessible directory or pass `--cwd`",
+            Self::Session(_) => "verify the workspace, cwd, and requested capabilities",
+            Self::Output(_) | Self::Input(_) => "check terminal and pipe availability",
+            Self::Repl(_) => "run `oshell doctor` and verify terminal support",
+            Self::Json(_) => "retry without `--json` to inspect the human-readable error",
+            Self::InvalidArguments(_) => "run `oshell --help` and correct the arguments",
+        }
+    }
+}
+
+pub fn write_error(error: &CliError, json: bool) -> io::Result<()> {
+    write_failure(error.code(), &error.to_string(), error.hint(), json)
+}
+
+pub fn write_failure(code: &str, message: &str, hint: &str, json: bool) -> io::Result<()> {
+    if json {
+        let mut stdout = io::stdout().lock();
+        serde_json::to_writer(
+            &mut stdout,
+            &serde_json::json!({
+                "error": {
+                    "code": code,
+                    "message": message,
+                    "hint": hint
+                }
+            }),
+        )
+        .map_err(io::Error::other)?;
+        writeln!(stdout)?;
+        stdout.flush()
+    } else {
+        let mut stderr = io::stderr().lock();
+        writeln!(stderr, "oshell: {code}: {message}")?;
+        writeln!(stderr, "hint: {hint}")?;
+        stderr.flush()
     }
 }

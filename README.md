@@ -86,6 +86,10 @@ target/debug/oshell --version
 target/debug/oshell doctor
 ```
 
+`doctor` checks runtime configuration, the effective security policy, PATH,
+temporary-directory writes, PTY support, and required `cargo`, `git`, and
+`less` dependencies. It exits non-zero when a required check fails.
+
 Run a one-shot command:
 
 ```sh
@@ -104,6 +108,9 @@ Start the REPL:
 target/debug/oshell
 ```
 
+The REPL prints the Alpha version, active security profile, working directory,
+and known limitations before the first prompt.
+
 Run an interactive terminal program:
 
 ```sh
@@ -119,6 +126,19 @@ Install to `~/.local/bin`:
 
 Oshell does not edit shell startup files. Add `~/.local/bin` to `PATH` yourself
 if it is not already present.
+
+Fatal CLI errors have stable machine-readable codes and actionable hints. With
+`--json`, the complete error is emitted as one JSON object:
+
+```json
+{
+  "error": {
+    "code": "managed_workspace_required",
+    "message": "`--managed` requires `--workspace-root <PATH>`",
+    "hint": "add `--workspace-root <PATH>` and explicit capability flags"
+  }
+}
+```
 
 ## Structured requests
 
