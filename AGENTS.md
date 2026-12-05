@@ -21,6 +21,9 @@ tree implements the Alpha.4 session/process, protocol-v2, and MCP slice; target
 modules that do not exist remain explicitly documented as future work. `.zed/`
 contains ignored local editor configuration.
 
+`docs/product-scope.md` is the normative supported/unsupported boundary for the
+first public release, `0.2.0-beta.1`. Do not infer new scope from Bash parity.
+
 Before architectural changes, read `docs/adr/` and
 `docs/architecture/dual-mode-shell-engine.md`.
 

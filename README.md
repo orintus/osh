@@ -8,6 +8,8 @@ POSIX frontend, lowering both into one execution engine without invoking
 > **Status: frozen early alpha (`0.2.0-alpha.4`, 2026-12-05).** Oshell is not yet a
 > complete Bash replacement or production-ready operating-system sandbox.
 > Alpha.4 includes session/process lifecycle, protocol v2, and MCP stdio.
+> The first public release target is **`0.2.0-beta.1`**; see the
+> [product scope](docs/product-scope.md).
 
 ## Why Oshell
 
@@ -254,6 +256,8 @@ avoid consuming limited macOS runner capacity during routine development.
 - [AI-first decision order](docs/adr/0002-ai-first-decision-order.md)
 - [Roadmap](docs/roadmap/human-trial-alpha.md)
 - [Session/Protocol/MCP roadmap](docs/roadmap/session-protocol-mcp.md)
+- [First public Beta plan](docs/roadmap/public-beta.md)
+- [Product scope](docs/product-scope.md)
 - [Human trial guide](docs/trial/human-trial-guide.md)
 - [Known limitations](docs/trial/known-limitations.md)
 - [Bash compatibility](docs/compatibility/bash-capability-matrix.md)

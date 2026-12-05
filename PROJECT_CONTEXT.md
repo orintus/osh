@@ -149,7 +149,9 @@ The Bash capability and verification scope is tracked in
 baseline remains documented in
 [human-trial-alpha.md](docs/roadmap/human-trial-alpha.md), while the current
 delivery and evidence are tracked in
-[session-protocol-mcp.md](docs/roadmap/session-protocol-mcp.md).
+[session-protocol-mcp.md](docs/roadmap/session-protocol-mcp.md). The normative
+supported/unsupported contract and first public version are defined in
+[product-scope.md](docs/product-scope.md).
 
 Implemented:
 
@@ -382,7 +384,9 @@ The Session/Process, Protocol v2, and MCP sequence is implemented for
 `0.2.0-alpha.4` and tracked in
 [session-protocol-mcp.md](docs/roadmap/session-protocol-mcp.md).
 
-Future work starts with evidence from this milestone:
+The first public release is `0.2.0-beta.1`; its hardening-only plan is in
+[public-beta.md](docs/roadmap/public-beta.md). Work after `0.2.0-alpha.4` starts
+with evidence from this milestone:
 
 1. Add ANSI/CR sanitization and `interactive_required` preflight.
 2. Add deletion/move primitives, stdin-aware primitives, and declared external

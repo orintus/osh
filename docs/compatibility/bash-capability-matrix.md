@@ -3,6 +3,9 @@
 本矩阵是 `0.2.0-alpha.4` 当前范围的能力状态源。Bash 是参考实现和测试基准，
 不是生产运行时依赖。
 
+公开发布支持和排除范围以
+[Product Scope](../product-scope.md) 为规范来源；本矩阵只描述兼容状态。
+
 冻结状态、验收记录和真人试用结果以
 [Human Trial Alpha 路线图](../roadmap/human-trial-alpha.md) 为准。未实现的
 语法必须返回结构化错误，不能静默交给系统 Shell。
