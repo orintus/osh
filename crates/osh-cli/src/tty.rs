@@ -18,6 +18,8 @@ use rustyline::{
     validate::Validator,
 };
 
+use crate::shell::ShellState;
+
 const BUILTINS: &[&str] = &[
     "cd",
     "pwd",
@@ -46,10 +48,31 @@ pub fn color_enabled() -> bool {
 }
 
 #[must_use]
-pub fn prompt(cwd: &Path, last_exit: u8, color: bool) -> String {
+pub fn prompt(cwd: &Path, last_exit: u8, color: bool, template: Option<&str>) -> String {
     let home = env::var_os("HOME").map(PathBuf::from);
     let branch = git_branch(cwd);
+    if let Some(template) = template.filter(|template| !template.is_empty()) {
+        return render_custom_prompt(template, cwd, home.as_deref(), branch.as_deref(), last_exit);
+    }
     prompt_with_context(cwd, home.as_deref(), branch.as_deref(), last_exit, color)
+}
+
+fn render_custom_prompt(
+    template: &str,
+    cwd: &Path,
+    home: Option<&Path>,
+    branch: Option<&str>,
+    last_exit: u8,
+) -> String {
+    template
+        .replace("{cwd}", &display_path(cwd, home))
+        .replace("{branch}", branch.unwrap_or(""))
+        .replace("{exit}", &last_exit.to_string())
+        .replace("{user}", &env::var("USER").unwrap_or_default())
+        .replace(
+            "{host}",
+            &env::var("HOSTNAME").unwrap_or_else(|_| "localhost".to_owned()),
+        )
 }
 
 fn prompt_with_context(
@@ -164,6 +187,7 @@ struct CompletionContext {
     environment_names: BTreeSet<String>,
     managed_root: Option<PathBuf>,
     execute_allowed: bool,
+    aliases: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -174,20 +198,20 @@ struct CommandCache {
 
 impl TtyHelper {
     #[must_use]
-    pub fn from_session(session: &Session, color: bool) -> Self {
+    pub fn from_session(session: &Session, color: bool, shell: &ShellState) -> Self {
         Self {
-            context: Mutex::new(CompletionContext::from_session(session)),
+            context: Mutex::new(CompletionContext::from_session(session, shell)),
             command_cache: Mutex::new(CommandCache::default()),
             color,
         }
     }
 
-    pub fn update_context(&self, session: &Session) {
+    pub fn update_context(&self, session: &Session, shell: &ShellState) {
         *self
             .context
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-            CompletionContext::from_session(session);
+            CompletionContext::from_session(session, shell);
     }
 
     fn context(&self) -> CompletionContext {
@@ -199,7 +223,7 @@ impl TtyHelper {
 }
 
 impl CompletionContext {
-    fn from_session(session: &Session) -> Self {
+    fn from_session(session: &Session, shell: &ShellState) -> Self {
         let mut environment_names = session
             .environment()
             .keys()
@@ -220,6 +244,7 @@ impl CompletionContext {
             environment_names,
             managed_root: session.policy().workspace_root().map(Path::to_path_buf),
             execute_allowed: session.policy().allows(Capability::ExecuteCommand),
+            aliases: shell.alias_names().map(str::to_owned).collect(),
         }
     }
 }
@@ -264,6 +289,9 @@ impl TtyHelper {
             return true;
         }
         let context = self.context();
+        if context.aliases.contains(command) {
+            return true;
+        }
         if command.contains('/') {
             let command = Path::new(command);
             let path = if command.is_absolute() {
@@ -354,6 +382,7 @@ fn complete_commands(helper: &TtyHelper, context: &CompletionContext, prefix: &s
     if context.execute_allowed {
         commands.extend(path_commands(helper, &context.path));
     }
+    commands.extend(context.aliases.iter().cloned());
     commands
         .into_iter()
         .filter(|command| command.starts_with(prefix))
@@ -626,7 +655,7 @@ fn paint(text: &str, code: &str) -> String {
 mod tests {
     use super::{
         CompletionContext, TtyHelper, complete_commands, complete_environment, git_branch,
-        highlight_shell, prompt_with_context, shorten_path,
+        highlight_shell, prompt_with_context, render_custom_prompt, shorten_path,
     };
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
@@ -685,6 +714,22 @@ mod tests {
     }
 
     #[test]
+    fn custom_prompt_expands_supported_placeholders() {
+        let prompt = render_custom_prompt(
+            "{user}@{host} {cwd} {branch} [{exit}] ❯ ",
+            Path::new("/Users/alice/code"),
+            Some(Path::new("/Users/alice")),
+            Some("main"),
+            7,
+        );
+
+        assert!(prompt.contains("~/code"));
+        assert!(prompt.contains("main"));
+        assert!(prompt.contains("[7]"));
+        assert!(prompt.ends_with("❯ "));
+    }
+
+    #[test]
     fn shortens_long_paths_to_the_last_component() {
         assert_eq!(shorten_path("~/one/two/three/four", 10), "~/…/four");
         assert_eq!(shorten_path("/one/two/three", 10), "/…/three");
@@ -737,6 +782,7 @@ mod tests {
             environment_names: BTreeSet::new(),
             managed_root: None,
             execute_allowed: false,
+            aliases: BTreeSet::from(["greet".to_owned()]),
         };
         let helper = TtyHelper {
             context: Mutex::new(context.clone()),
@@ -745,6 +791,12 @@ mod tests {
         };
         let candidates = complete_commands(&helper, &context, "pw");
         assert_eq!(candidates[0].replacement, "pwd");
+        let aliases = complete_commands(&helper, &context, "gr");
+        assert!(
+            aliases
+                .iter()
+                .any(|candidate| candidate.replacement == "greet")
+        );
     }
 
     #[test]
@@ -759,6 +811,7 @@ mod tests {
             environment_names: BTreeSet::new(),
             managed_root: Some(PathBuf::from("/definitely/not/this/path")),
             execute_allowed: false,
+            aliases: BTreeSet::new(),
         };
         let candidates = super::complete_paths(&context, "in");
         assert!(candidates.is_empty());
@@ -779,6 +832,7 @@ mod tests {
             environment_names: BTreeSet::new(),
             managed_root: None,
             execute_allowed: false,
+            aliases: BTreeSet::new(),
         };
         let started = std::time::Instant::now();
         let candidates = super::complete_paths(&context, "file-1");

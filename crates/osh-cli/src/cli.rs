@@ -35,6 +35,14 @@ pub struct Cli {
     )]
     pub script_args: Vec<String>,
 
+    /// Disable interactive startup configuration.
+    #[arg(long, global = true, conflicts_with = "config")]
+    pub no_config: bool,
+
+    /// Load an explicit interactive startup configuration.
+    #[arg(long, global = true, value_name = "PATH", value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
+
     /// Emit the versioned structured result instead of human output.
     #[arg(long, global = true)]
     pub json: bool,

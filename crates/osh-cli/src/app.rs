@@ -11,6 +11,7 @@ use osh_runtime::{NativeProcessRunner, ProcessRegistry, TerminalControl};
 use crate::{
     build_info::BuildInfo,
     cli::{Action, Cli},
+    config::ConfigOptions,
     doctor,
     error::CliError,
     output::write_result,
@@ -61,6 +62,10 @@ pub async fn run(cli: Cli) -> Result<u8, CliError> {
                     timeout_ms: cli.timeout_ms,
                     output_limit_bytes: cli.output_limit_bytes,
                     max_loop_iterations: cli.max_loop_iterations,
+                    config: ConfigOptions {
+                        disabled: cli.no_config,
+                        explicit: cli.config.clone(),
+                    },
                 },
                 cli.json,
             ),
@@ -101,12 +106,17 @@ pub async fn run(cli: Cli) -> Result<u8, CliError> {
     }
 
     let Some(source) = cli.command else {
+        let config = ConfigOptions {
+            disabled: cli.no_config,
+            explicit: cli.config,
+        };
         return repl::run(
             &session_cwd,
             policy,
             cli.timeout_ms,
             cli.output_limit_bytes,
             cli.max_loop_iterations,
+            config,
         )
         .await;
     };

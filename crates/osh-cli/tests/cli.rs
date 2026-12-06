@@ -90,11 +90,11 @@ fn reports_detailed_build_and_doctor_information() {
     assert!(version.contains("target:"));
     assert!(version.contains("profile:"));
 
-    let doctor = osh(["doctor", "--json"]);
+    let doctor = osh(["doctor", "--no-config", "--json"]);
     let report: Value = serde_json::from_slice(&doctor.stdout).expect("doctor JSON");
     assert!(report["build"]["version"].as_str().is_some());
     assert_eq!(report["config"]["ok"], true);
-    assert_eq!(report["config"]["startup_files"], "not loaded");
+    assert_eq!(report["config"]["startup_files"], "disabled");
     assert_eq!(report["policy"]["ok"], true);
     assert_eq!(report["path"]["ok"], true);
     assert_eq!(report["temp"]["ok"], true);
@@ -135,6 +135,40 @@ fn repl_accepts_commands_and_exits() {
     assert!(output.contains("profile: local"), "{output}");
     assert!(output.contains("known limitations:"), "{output}");
     assert!(output.contains("repl-ok"), "{output}");
+}
+
+#[test]
+fn repl_loads_oshrc_exports_aliases_abbreviations_and_source() {
+    let directory = TempDirectory::new("oshrc");
+    let sourced = directory.path().join("extra.osh");
+    fs::write(&sourced, "export SOURCED_VALUE=yes\n").expect("write sourced config");
+    let runtime_source = directory.path().join("runtime.osh");
+    fs::write(&runtime_source, "export RUNTIME_VALUE=loaded\n").expect("write runtime source");
+    let config = directory.path().join("config.osh");
+    fs::write(
+        &config,
+        format!(
+            "export OSH_TEST_VALUE=configured\nexport PATH=\"/tmp/osh-config-bin:$PATH\"\nalias greet='printf alias-ok'\nabbr hi='printf abbr-ok'\nprompt 'CFG {{cwd}} ❯ '\nsource \"{}\"\n",
+            sourced.display()
+        ),
+    )
+    .expect("write oshrc");
+    let (success, output) = run_in_pty(
+        &["--config", config.to_str().expect("config path")],
+        Some(&format!(
+            "printenv OSH_TEST_VALUE\rprintenv PATH\rgreet\rhi\rsource \"{}\"\rprintenv SOURCED_VALUE\rprintenv RUNTIME_VALUE\rexit\r",
+            runtime_source.display()
+        )),
+    );
+
+    assert!(success, "{output}");
+    assert!(output.contains("configured"), "{output}");
+    assert!(output.contains("/tmp/osh-config-bin"), "{output}");
+    assert!(output.contains("alias-ok"), "{output}");
+    assert!(output.contains("abbr-ok"), "{output}");
+    assert!(output.contains("yes"), "{output}");
+    assert!(output.contains("loaded"), "{output}");
+    assert!(output.contains("CFG "), "{output}");
 }
 
 #[test]

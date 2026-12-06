@@ -10,5 +10,8 @@ pub fn create_session(id: &str, cwd: &Path, policy: SessionPolicy) -> Result<Ses
     if let Some(home) = std::env::var_os("HOME") {
         session.set_environment("HOME", home.to_string_lossy().into_owned());
     }
+    if let Some(path) = std::env::var_os("PATH") {
+        session.set_environment("PATH", path.to_string_lossy().into_owned());
+    }
     Ok(session)
 }

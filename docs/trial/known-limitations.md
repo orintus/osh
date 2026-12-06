@@ -1,8 +1,10 @@
 # Known Limitations
 
 - Windows is not supported.
-- No Bash/Zsh startup scripts, plugins or aliases.
-- Functions, arrays and startup scripts are not implemented.
+- Bash/Zsh/fish startup files and plugin syntax are not loaded.
+- Osh-native `~/.oshrc` supports `export`, PATH, `source`, aliases,
+  abbreviations and prompt templates.
+- Functions, arrays and zsh plugin configuration are not implemented.
 - Human REPL job control supports `&`, `jobs`, `fg`, `bg`, Ctrl-Z, `wait`,
   `disown` and `kill -SIGNAL %N`.
 - `.osh` scripts support background jobs, job queries, signals, wait and

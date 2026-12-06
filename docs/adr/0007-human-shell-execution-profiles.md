@@ -88,6 +88,13 @@ Interactive shells load `~/.oshrc` by default. `OSH_CONFIG` or `--config`
 selects an explicit file and `--no-config` disables startup loading. Non-
 interactive `-c` and script execution do not load the interactive startup file.
 
+The implemented startup subset supports `export`, PATH changes, recursive
+`source`, `alias`, `abbr` and a `prompt` template. Aliases and abbreviations
+expand at command positions; abbreviations apply only to interactive input.
+Configuration failures are reported per line and do not prevent the REPL from
+starting. This is an Osh-native configuration language, not a zsh/fish script
+compatibility layer.
+
 ## Consequences
 
 - Human and machine execution intentionally have different I/O and timeout

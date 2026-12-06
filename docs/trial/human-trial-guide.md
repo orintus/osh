@@ -16,6 +16,17 @@
 If `~/.local/bin` is not in `PATH`, add it explicitly. Osh does not edit
 shell startup files.
 
+Interactive configuration uses `~/.oshrc`:
+
+```sh
+export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
+alias ll='ls -la'
+prompt '{cwd} ❯ '
+```
+
+Use `osh --config PATH` for another file or `osh --no-config` to disable
+startup loading.
+
 ## Start
 
 ```sh

@@ -69,9 +69,9 @@ platform supervisor reaps it. Script tests cover background jobs, `jobs`,
 
 ## Workstream 2: Daily Shell Language
 
-- Functions and aliases or abbreviations.
-- Persistent variables and exported environment.
-- `source` and an Osh-native startup file. The default is `~/.oshrc`, with
+- Functions.
+- Persistent variables, exported environment, aliases and abbreviations.
+- `source` and an Osh-native startup file. `~/.oshrc` is loaded by default, with
   `OSH_CONFIG`, `--config PATH` and `--no-config` overrides.
 - Arithmetic, test expressions and richer conditionals.
 - `case`/`switch`-class dispatch and `until`.
@@ -79,6 +79,20 @@ platform supervisor reaps it. Script tests cover background jobs, `jobs`,
 - Multiple command substitutions and nested quoting.
 - Redirections and fd behavior required by daily pipelines.
 - Script execution with the same Osh language semantics.
+
+Implemented in the current development slice:
+
+- Interactive `~/.oshrc` loading with non-fatal per-line errors.
+- `export`, PATH updates, recursive `source`, aliases and abbreviations.
+- Alias-aware highlighting and completion.
+- Prompt templates with `{cwd}`, `{branch}`, `{exit}`, `{user}` and `{host}`.
+- Existing persistent history and cross-terminal Rustyline editing remain the
+  native history/completion/highlighting surface.
+
+Still open:
+
+- Functions and richer parameter expansion.
+- Zsh/fish startup-file compatibility and plugin ecosystems.
 
 ## Workstream 3: Fish-Class Interaction
 

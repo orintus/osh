@@ -11,7 +11,7 @@ use osh_protocol::{Capability, SecurityProfile, SessionPolicy};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use serde::Serialize;
 
-use crate::{build_info::BuildInfo, error::CliError};
+use crate::{build_info::BuildInfo, config::ConfigOptions, error::CliError, shell::ShellState};
 
 pub struct DoctorSettings<'a> {
     pub cwd: &'a Path,
@@ -19,6 +19,7 @@ pub struct DoctorSettings<'a> {
     pub timeout_ms: u64,
     pub output_limit_bytes: usize,
     pub max_loop_iterations: usize,
+    pub config: ConfigOptions,
 }
 
 #[derive(Debug, Serialize)]
@@ -44,7 +45,7 @@ pub struct ConfigCheck {
     pub timeout_ms: u64,
     pub output_limit_bytes: usize,
     pub max_loop_iterations: usize,
-    pub startup_files: &'static str,
+    pub startup_files: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -181,10 +182,41 @@ fn print_human(report: &DoctorReport) {
 }
 
 fn check_config(settings: &DoctorSettings<'_>) -> ConfigCheck {
-    let ok = settings.cwd.is_dir()
+    let mut ok = settings.cwd.is_dir()
         && settings.timeout_ms > 0
         && settings.output_limit_bytes > 0
         && settings.max_loop_iterations > 0;
+    let startup_files = if settings.config.disabled {
+        "disabled".to_owned()
+    } else if let Some(path) = settings.config.resolve() {
+        if path.is_file() {
+            match fs::read_to_string(&path) {
+                Ok(source) => {
+                    for line in source.lines().map(str::trim) {
+                        if line.is_empty() || line.starts_with('#') {
+                            continue;
+                        }
+                        if ShellState::parse_directive(line).is_err() {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    path.display().to_string()
+                }
+                Err(_) => {
+                    ok = false;
+                    format!("{} (unreadable)", path.display())
+                }
+            }
+        } else if settings.config.is_explicit() {
+            ok = false;
+            format!("{} (missing)", path.display())
+        } else {
+            "not present; using defaults".to_owned()
+        }
+    } else {
+        "not present; using defaults".to_owned()
+    };
     ConfigCheck {
         ok,
         message: if ok {
@@ -195,7 +227,7 @@ fn check_config(settings: &DoctorSettings<'_>) -> ConfigCheck {
         timeout_ms: settings.timeout_ms,
         output_limit_bytes: settings.output_limit_bytes,
         max_loop_iterations: settings.max_loop_iterations,
-        startup_files: "not loaded",
+        startup_files,
     }
 }
 

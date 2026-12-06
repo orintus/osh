@@ -134,12 +134,13 @@ non-interactive managed session fails closed and never upgrades implicitly.
 
 Osh never loads `.bashrc`, `.profile`, `.zshrc`, or plugin startup files
 implicitly. `local` inherits the caller environment; `managed` uses an explicit
-allowlist plus schema-validated overrides. Explicit initialization-script
-execution is not implemented in Alpha.4.
+allowlist plus schema-validated overrides.
 
-The planned `0.3.0` interactive startup file is `~/.oshrc`. `OSH_CONFIG` or
+The `0.3.0` interactive startup file is `~/.oshrc`. `OSH_CONFIG` or
 `--config` overrides it and `--no-config` disables loading. Interactive startup
-files are not loaded for `-c` or script execution.
+files are not loaded for `-c` or script execution. The supported subset includes
+PATH/environment exports, recursive `source`, aliases, abbreviations and prompt
+templates.
 
 `0.2.0-beta.1` supports interactive programs through an explicitly requested
 PTY. The `0.3.0` HumanTerminal profile replaces that stopgap: standalone
@@ -232,7 +233,7 @@ Not implemented or explicitly excluded from Alpha.4:
 - Primitive file redirection, multiple primitive stages, `fs.patch` pipelines,
   and external-command-to-primitive streaming.
 - Builtin execution inside pipelines or redirected builtin output.
-- Arithmetic and `test` expressions, functions, arrays, aliases, `case`,
+- Arithmetic and `test` expressions, functions, arrays, `case`,
   `until`, subshells/grouping, script positional parameters and multiline
   control-form editing.
 - Human REPL job control is implemented, including terminal foreground-group

@@ -1,4 +1,5 @@
 use std::{
+    fs,
     io::{IsTerminal, Write},
     path::{Path, PathBuf},
     str::FromStr,
@@ -27,10 +28,12 @@ use rustyline::{
 
 use crate::{
     build_info::BuildInfo,
+    config::ConfigOptions,
     error::CliError,
     output::write_result,
     profile::is_terminal_command,
     session::create_session,
+    shell::{ShellDirective, ShellState},
     tty::{TtyHelper, color_enabled, prompt as render_prompt},
 };
 
@@ -47,6 +50,7 @@ pub async fn run(
     timeout_ms: u64,
     output_limit_bytes: usize,
     max_loop_iterations: usize,
+    config: ConfigOptions,
 ) -> Result<u8, CliError> {
     let mut session = create_session("repl", cwd, policy)?;
     session.set_max_loop_iterations(max_loop_iterations);
@@ -58,6 +62,25 @@ pub async fn run(
     )))
     .with_primitives(Arc::new(NativePrimitiveRunner));
     let jobs = JobManager::with_process_controller(registry);
+    let mut shell = ShellState::default();
+    if let Some(config_path) = config.resolve() {
+        if config_path.is_file() {
+            load_config_file(
+                &config_path,
+                &engine,
+                &mut session,
+                &mut shell,
+                max_loop_iterations,
+                0,
+            )
+            .await?;
+        } else if config.is_explicit() {
+            return Err(CliError::Input(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("configuration file not found: {}", config_path.display()),
+            )));
+        }
+    }
     let history_path = history_path()?;
     if let Some(parent) = history_path.parent() {
         std::fs::create_dir_all(parent).map_err(CliError::Output)?;
@@ -73,16 +96,19 @@ pub async fn run(
         output_limit_bytes,
         color,
     };
-    editor.set_helper(Some(TtyHelper::from_session(&session, color)));
+    editor.set_helper(Some(TtyHelper::from_session(&session, color, &shell)));
     let _ = editor.load_history(&history_path);
     let mut source = String::new();
     let mut last_exit = 0_u8;
 
     loop {
         if let Some(helper) = editor.helper_mut() {
-            helper.update_context(&session);
+            helper.update_context(&session, &shell);
         }
-        let prompt = render_prompt(session.cwd(), last_exit, color);
+        let prompt_template = shell
+            .prompt_template()
+            .or_else(|| session.environment().get("OSH_PROMPT").map(String::as_str));
+        let prompt = render_prompt(session.cwd(), last_exit, color, prompt_template);
         let line = match editor.readline(&prompt) {
             Ok(line) => line,
             Err(ReadlineError::Interrupted) => {
@@ -111,31 +137,82 @@ pub async fn run(
             continue;
         }
         let _ = editor.add_history_entry(line.as_str());
+        match ShellState::parse_directive(source.trim()) {
+            Ok(Some(directive)) => {
+                match &directive {
+                    ShellDirective::Source(path) => {
+                        match resolve_source_path(path, session.cwd()) {
+                            Ok(path) => {
+                                if let Err(error) = load_config_file(
+                                    &path,
+                                    &engine,
+                                    &mut session,
+                                    &mut shell,
+                                    max_loop_iterations,
+                                    0,
+                                )
+                                .await
+                                {
+                                    eprintln!("osh: {error}");
+                                    last_exit = 1;
+                                } else {
+                                    last_exit = 0;
+                                }
+                            }
+                            Err(error) => {
+                                eprintln!("osh: {error}");
+                                last_exit = 1;
+                            }
+                        }
+                    }
+                    _ => {
+                        shell.apply(directive);
+                        last_exit = 0;
+                    }
+                }
+                source.clear();
+                continue;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("osh: config: {error}");
+                last_exit = 2;
+                source.clear();
+                continue;
+            }
+        }
+        let expanded_source = shell.expand_interactive(source.trim());
         if let Some(exit_code) =
-            run_job_builtin(&jobs, terminal_control.as_ref(), source.trim()).await?
+            run_job_builtin(&jobs, terminal_control.as_ref(), expanded_source.trim()).await?
         {
             last_exit = exit_code;
             source.clear();
             continue;
         }
-        let parsed = parse_posix(&source);
+        let parsed = parse_posix(&expanded_source);
         if let Err(error) = &parsed
             && is_incomplete(error)
         {
             continue;
         }
-        if let Ok(Some(program)) = engine.parse_posix_program(&session, &source) {
+        if let Ok(Some(program)) = engine.parse_posix_program(&session, &expanded_source) {
             let segments = split_program(program);
             if ProgramSegment::has_background(&segments) {
-                last_exit =
-                    run_program_segments(&engine, &jobs, &mut session, &source, segments, settings)
-                        .await?;
+                last_exit = run_program_segments(
+                    &engine,
+                    &jobs,
+                    &mut session,
+                    &expanded_source,
+                    segments,
+                    settings,
+                )
+                .await?;
                 source.clear();
                 continue;
             }
         }
         let terminal_command = parsed.as_ref().is_ok_and(is_terminal_command);
-        let mut request = ExecutionRequest::posix(source.clone());
+        let mut request = ExecutionRequest::posix(expanded_source.clone());
         request.timeout_ms = timeout_ms;
         request.output_limit_bytes = output_limit_bytes;
         request.io_mode = if terminal_command {
@@ -154,14 +231,14 @@ pub async fn run(
         last_exit = result.exit_code;
         if is_stopped_result(&result) {
             let job_id = jobs.adopt_stopped(JobSpec {
-                command: source.trim().to_owned(),
+                command: expanded_source.trim().to_owned(),
                 session_id: session.id().clone(),
                 request_id,
                 cancellation,
                 cwd: session.cwd().to_path_buf(),
                 interactive: true,
             });
-            println!("[{job_id}] Stopped  {}", source.trim());
+            println!("[{job_id}] Stopped  {}", expanded_source.trim());
         } else {
             write_result(&result, false)?;
         }
@@ -170,6 +247,121 @@ pub async fn run(
     jobs.shutdown().await;
     let _ = editor.save_history(&history_path);
     Ok(last_exit)
+}
+
+async fn load_config_file(
+    path: &Path,
+    engine: &Engine,
+    session: &mut Session,
+    shell: &mut ShellState,
+    max_loop_iterations: usize,
+    depth: usize,
+) -> Result<(), CliError> {
+    if depth >= 16 {
+        return Err(CliError::Repl(format!(
+            "configuration source nesting exceeded at {}",
+            path.display()
+        )));
+    }
+    let source = fs::read_to_string(path).map_err(CliError::Input)?;
+    let mut failures = 0;
+    for (line_number, line) in source.lines().enumerate() {
+        let command = line.trim();
+        if command.is_empty() || command.starts_with('#') {
+            continue;
+        }
+        match ShellState::parse_directive(command) {
+            Ok(Some(ShellDirective::Source(source_path))) => {
+                match resolve_source_path(&source_path, session.cwd()) {
+                    Ok(source_path) => {
+                        if let Err(error) = Box::pin(load_config_file(
+                            &source_path,
+                            engine,
+                            session,
+                            shell,
+                            max_loop_iterations,
+                            depth + 1,
+                        ))
+                        .await
+                        {
+                            failures += 1;
+                            eprintln!(
+                                "osh: config {}:{}: {error}",
+                                path.display(),
+                                line_number + 1
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        failures += 1;
+                        eprintln!(
+                            "osh: config {}:{}: {error}",
+                            path.display(),
+                            line_number + 1
+                        );
+                    }
+                }
+            }
+            Ok(Some(directive)) => shell.apply(directive),
+            Ok(None) => {
+                let expanded = shell.expand_aliases(command);
+                let mut request = ExecutionRequest::posix(expanded);
+                request.timeout_ms = 60_000;
+                request.output_limit_bytes = 64 * 1024;
+                request.io_mode = CommandIoMode::Pipe;
+                let result = engine.execute(session, &request).await;
+                if !result.ok {
+                    failures += 1;
+                    let message = result.failure.as_ref().map_or_else(
+                        || format!("exit {}", result.exit_code),
+                        |failure| format!("{}: {}", failure.code, failure.message),
+                    );
+                    eprintln!(
+                        "osh: config {}:{}: {message}",
+                        path.display(),
+                        line_number + 1
+                    );
+                }
+            }
+            Err(error) => {
+                failures += 1;
+                eprintln!(
+                    "osh: config {}:{}: {error}",
+                    path.display(),
+                    line_number + 1
+                );
+            }
+        }
+        session.set_max_loop_iterations(max_loop_iterations);
+    }
+    if failures > 0 {
+        shell
+            .config_errors
+            .push(format!("{}: {failures} error(s)", path.display()));
+    }
+    Ok(())
+}
+
+fn resolve_source_path(source: &str, cwd: &Path) -> Result<PathBuf, CliError> {
+    let expanded = if source == "~" {
+        std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| {
+            CliError::Repl("HOME is unavailable for source path expansion".to_owned())
+        })?
+    } else if let Some(rest) = source.strip_prefix("~/") {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .ok_or_else(|| {
+                CliError::Repl("HOME is unavailable for source path expansion".to_owned())
+            })?
+            .join(rest)
+    } else {
+        PathBuf::from(source)
+    };
+    Ok(if expanded.is_absolute() {
+        expanded
+    } else {
+        cwd.join(expanded)
+    })
 }
 
 async fn execute_request(

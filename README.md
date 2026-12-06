@@ -128,6 +128,30 @@ target/debug/osh
 The REPL prints the Alpha version, active security profile, working directory,
 and known limitations before the first prompt.
 
+## Interactive configuration
+
+Interactive sessions load `~/.oshrc` by default:
+
+```sh
+export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
+export EDITOR=nvim
+
+alias ll='ls -la'
+abbr gco='git checkout'
+
+prompt '{cwd} {branch} ❯ '
+source "$HOME/.config/osh/work.osh"
+```
+
+`OSH_CONFIG` or `--config PATH` selects another file. `--no-config` disables
+startup loading. Configuration is loaded only for the Human REPL, not for
+`-c`, JSON, stdio, MCP or `.osh` script execution.
+
+Aliases participate in command completion and highlighting. History remains
+under `$XDG_STATE_HOME/osh/history`, fallbacking to
+`~/.local/state/osh/history`. These surfaces are terminal-independent and do
+not require Ghostty-specific integration.
+
 Run an interactive terminal program:
 
 ```sh
@@ -216,7 +240,9 @@ arbitrary side effects from external programs are not automatically rollbackable
 
 - Windows is not supported.
 - Osh is not a complete POSIX or Bash implementation.
-- Functions, arrays, aliases and startup scripts are not supported.
+- Functions, arrays and Zsh/fish-compatible startup scripts are not supported.
+- Osh-native `~/.oshrc` supports `export`, PATH, `source`, aliases,
+  abbreviations and prompt templates; zsh plugin syntax is not compatible.
 - Basic Human REPL background jobs support `&`, `jobs`, `wait`, `disown` and
   `kill %N`. Foreground transfer, Ctrl-Z, `fg`, `bg` and SIGCONT are supported.
   `osh FILE.osh` supports the same job table, configurable HUP/INT/QUIT/KILL/
