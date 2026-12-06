@@ -11,7 +11,7 @@
 
 这是**受控的真人 Alpha**，不是完整的日常 Shell GA，也不是完整 Bash 兼容。
 
-试用者应能按照简短指南安装并启动 Oshell，完成真实的代码阅读、搜索、修改、
+试用者应能按照简短指南安装并启动 Osh，完成真实的代码阅读、搜索、修改、
 测试执行和交互式终端任务。除明确列出的不支持项外，不应被迫退回 Bash 才能
 完成验收场景。
 
@@ -20,14 +20,14 @@
 ### 安装与可诊断性
 
 - 提供可重复的本地安装方式，不要求试用者理解 Cargo workspace。
-- `oshell --version` 返回版本、target、profile 和 commit。
-- `oshell doctor` 检查 config、policy、PATH、PTY、临时目录和关键依赖。
+- `osh --version` 返回版本、target、profile 和 commit。
+- `osh doctor` 检查 config、policy、PATH、PTY、临时目录和关键依赖。
 - 首次启动明确显示 Alpha 状态、当前 security profile 和已知限制。
 - 所有致命错误包含稳定 error code 和不泄露秘密的修复 hint。
 
 ### 交互式 Shell
 
-- 直接运行 `oshell` 进入 REPL。
+- 直接运行 `osh` 进入 REPL。
 - Prompt 展示当前 cwd；Session 持久保存 cwd/env。
 - 支持会话内历史、Ctrl-C 取消、Ctrl-D 退出和多行输入。
 - 显式 PTY 模式可运行 `vim`、`less` 和密码提示。
@@ -106,8 +106,8 @@
 
 ## 6. 交付物
 
-- `oshell` release binary 和本地安装脚本。
-- `oshell doctor`。
+- `osh` release binary 和本地安装脚本。
+- `osh doctor`。
 - 真人试用指南。
 - 已知限制清单和反馈模板。
 - 版本化协议文档和示例。
@@ -136,7 +136,7 @@ Alpha.1 已完成真人试用。`0.2.0-alpha.2` 必须定义自己的退出条�
 - Linux 资源检查通过：文件描述符每轮保持 `9 → 9`，短驻会话 RSS 约稳定在
   5.5 MiB，无子进程残留。验证过程中发现并修复了 Linux PTY 结束后因父进程
   持有 slave fd 而挂起的问题；REPL 与 `--tty` 测试已恢复为常驻测试。
-- `oshell` REPL 启动时显示 Alpha 状态、security profile、cwd 和已知限制。
+- `osh` REPL 启动时显示 Alpha 状态、security profile、cwd 和已知限制。
 - `doctor` 检查 config、policy、PATH、临时目录写入、PTY，以及 `cargo`、
   `git`、`less` 依赖；必需检查失败时返回退出码 1 和稳定 `doctor_failed`
   错误。

@@ -7,7 +7,7 @@
 
 - SessionManager、SessionId、RequestId、opaque ProcessHandle。
 - 每 Session FIFO worker；跨 Session 并行。
-- ProcessRegistry 记录 Oshell-owned process group。
+- ProcessRegistry 记录 Osh-owned process group。
 - `process.list`、`process.inspect`、`process.kill`。
 - Session close、timeout、kill 和断连共用取消/清理路径。
 
