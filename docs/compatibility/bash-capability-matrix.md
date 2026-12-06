@@ -67,7 +67,7 @@ source 和 Fish-class 历史、补全、提示与多行编辑。
 | `until` | 是 | 未开始 | 不支持 |
 | 函数与局部变量 | 是 | 未开始 | 不支持参数、返回状态和作用域 |
 | 子 shell / 分组 | 是 | 未开始 | 不支持 Session 状态隔离 |
-| 作业与后台进程 | 是 | 部分 | REPL 已支持 `&`、`jobs`、`fg`、`bg`、Ctrl-Z、SIGCONT、`wait`、`disown`、`kill %N`；脚本作业控制、可配置信号和 disown 跨进程退出未完成 |
+| 作业与后台进程 | 是 | 部分 | REPL 和 `.osh` 脚本支持 `&`、`jobs`、`fg`/`bg`（有终端时）、Ctrl-Z、`wait`、`disown` 和 `kill -SIGNAL %N`；disowned 作业跨 Shell 退出存活；跨进程重新接管未完成 |
 
 ## 会话与运行控制
 

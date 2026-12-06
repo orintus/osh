@@ -242,6 +242,12 @@ impl ProcessController for ProcessRegistry {
                 ));
             }
             let signal = match signal {
+                ProcessSignal::Hangup => Signal::SIGHUP,
+                ProcessSignal::Interrupt => Signal::SIGINT,
+                ProcessSignal::Quit => Signal::SIGQUIT,
+                ProcessSignal::Kill => Signal::SIGKILL,
+                ProcessSignal::Terminate => Signal::SIGTERM,
+                ProcessSignal::Stop => Signal::SIGSTOP,
                 ProcessSignal::Continue => Signal::SIGCONT,
             };
             let mut signaled = 0;
@@ -269,7 +275,12 @@ impl ProcessController for ProcessRegistry {
                     format!("request `{request_id}` has no active processes"),
                 ));
             }
-            self.mark_request_state(request_id, ProcessState::Running);
+            let state = match signal {
+                Signal::SIGSTOP => ProcessState::Stopped,
+                Signal::SIGCONT => ProcessState::Running,
+                _ => ProcessState::Exiting,
+            };
+            self.mark_request_state(request_id, state);
             Ok(signaled)
         })
     }

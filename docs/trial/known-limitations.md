@@ -4,9 +4,12 @@
 - No Bash/Zsh startup scripts, plugins or aliases.
 - Functions, arrays and startup scripts are not implemented.
 - Human REPL job control supports `&`, `jobs`, `fg`, `bg`, Ctrl-Z, `wait`,
-  `disown` and `kill %N`. Script-level job control is not implemented.
-- Disowned jobs still do not have a detached supervisor and are terminated when
-  the shell process exits.
+  `disown` and `kill -SIGNAL %N`.
+- `.osh` scripts support background jobs, job queries, signals, wait and
+  disown, but script positional parameters and reattaching detached jobs from a
+  later Osh process are not implemented.
+- Disowned jobs survive shell exit and are reaped by the operating-system
+  supervisor. Their captured output and terminal handles do not survive.
 - Generic fd duplication beyond `2>&1` is not implemented.
 - Heredocs are literal; parameter expansion and `<<-` are not implemented yet.
 - The managed `ExecuteCommand` capability is not an OS sandbox.

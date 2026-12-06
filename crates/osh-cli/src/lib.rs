@@ -6,6 +6,7 @@ pub mod error;
 pub mod output;
 pub mod profile;
 pub mod repl;
+pub mod script;
 pub mod serve;
 pub mod session;
 pub mod tty;

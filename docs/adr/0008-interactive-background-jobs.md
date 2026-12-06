@@ -35,7 +35,8 @@ concurrency tuning knob.
 
 `kill %N` resolves the job's registered request through `ProcessRegistry`.
 Osh signals only process groups that Osh started. The default signal is
-SIGTERM; `kill -9 %N` uses SIGKILL. Bare system PIDs remain outside the job
+SIGTERM. HUP, INT, QUIT, KILL, TERM, STOP and CONT are accepted by name,
+SIG-prefixed name or common number. Bare system PIDs remain outside the job
 control interface.
 
 The HumanTerminal runtime gives one terminal pipeline one process group. A
@@ -53,19 +54,36 @@ SIGCONT without transferring the terminal, so a program that reads from the
 terminal stops again with SIGTTIN. Both accept no specifier to select the most
 recent eligible job.
 
+Non-interactive `.osh` scripts use the same Engine and JobManager. A script may
+start background work, inspect `jobs`, signal it, `wait` and `disown` it.
+Terminal ownership commands remain unavailable when no controlling terminal is
+present.
+
+## Detached Jobs
+
+Background requests set the runtime's kill-on-drop policy to false. A tracked
+job is still explicitly terminated and reaped when the shell exits. A disowned
+job is removed from the visible job table and left running when the Osh process
+exits. The operating-system process supervisor (launchd on macOS or PID 1 on
+Linux) then becomes its parent and owns final reaping.
+
+This gives detached lifetime without a custom daemon process or an arbitrary
+PID control protocol. Captured output, terminal handles and job-result lookup
+do not remain available after the owning Osh process exits; detached programs
+should write durable output to files or another explicit destination.
+
 Machine surfaces (`-c`, JSON, stdio and MCP) continue to reject background
 programs. They must not create work that outlives their request lifecycle.
 
 ## Not Yet Implemented
 
-- A detached supervisor that lets disowned jobs survive shell-process exit.
-- Job control inside non-interactive scripts.
-- User-selectable signal names beyond the current job-control set.
-- Full shell-exit policy for jobs deliberately moved outside the tracked table.
+- Script positional parameters and multiline control-form editing.
+- Reattaching a detached job in a later Osh process.
+- Signals outside the documented HUP/INT/QUIT/KILL/TERM/STOP/CONT set.
 
 These are required before the `0.3.0` job-control acceptance gate is complete.
-The Human REPL job-control gate is now implemented; the remaining items are
-detached-process and script semantics.
+The Human REPL and script job-control gates are implemented; the remaining
+items are script-language completeness and cross-process attachment.
 
 ## Consequences
 
@@ -76,7 +94,7 @@ detached-process and script semantics.
 - Process ownership stays explicit and no arbitrary-PID API is introduced.
 - Stopped jobs retain their registry entries until they are resumed, killed or
   cleaned up at shell exit.
-- Tracked and disowned jobs are both terminated at shell exit in the current
-  slice; disowned survival waits for a detached supervisor.
+- Tracked jobs are terminated at exit; disowned jobs use OS reparenting to
+  survive and are reaped by the platform supervisor.
 - Multi-thread scheduling exposes protocol response-order assumptions in tests;
   clients must correlate responses by request ID.

@@ -219,8 +219,9 @@ arbitrary side effects from external programs are not automatically rollbackable
 - Functions, arrays, aliases and startup scripts are not supported.
 - Basic Human REPL background jobs support `&`, `jobs`, `wait`, `disown` and
   `kill %N`. Foreground transfer, Ctrl-Z, `fg`, `bg` and SIGCONT are supported.
-  Script-level job control and disowned-job survival after shell exit are not
-  complete.
+  `osh FILE.osh` supports the same job table, configurable HUP/INT/QUIT/KILL/
+  TERM/STOP/CONT signals, and disowned jobs survive shell exit through OS
+  process reparenting.
 - Deletion/move primitives, Streamable HTTP MCP, MCP resources/prompts/sampling,
   and stdout/stderr chunk streaming are not implemented.
 - Generic file-descriptor duplication beyond `2>&1` is not supported.

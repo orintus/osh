@@ -13,7 +13,9 @@ use crossterm::{
 use osh_engine::{Engine, Session};
 use osh_parser::{is_incomplete, parse_posix};
 use osh_primitives::NativePrimitiveRunner;
-use osh_protocol::{CommandIoMode, ExecutionRequest, ExecutionResult, SessionPolicy};
+use osh_protocol::{
+    CommandIoMode, ExecutionRequest, ExecutionResult, ProcessSignal, SessionPolicy,
+};
 use osh_runtime::{NativeProcessRunner, ProcessRegistry, TerminalControl};
 use osh_shell::{
     JobId, JobInfo, JobManager, JobSpec, JobState, JobTransition, ProgramSegment,
@@ -210,6 +212,7 @@ async fn run_program_segments(
                 CommandIoMode::Pipe
             };
             request.terminal_foreground = false;
+            request.kill_on_drop = false;
             let request_id = request.request_id.clone();
             let cancellation = request.cancellation.clone();
             let job_id = jobs.spawn(
@@ -267,7 +270,7 @@ async fn run_program_segments(
     Ok(last_exit)
 }
 
-async fn run_job_builtin(
+pub(crate) async fn run_job_builtin(
     jobs: &JobManager,
     terminal_control: Option<&TerminalControl>,
     source: &str,
@@ -318,7 +321,7 @@ async fn run_job_builtin(
         }
         ["disown"] => {
             for job in jobs.list() {
-                let _ = jobs.disown(job.id);
+                let _ = jobs.disown(job.id).await;
             }
             Ok(Some(0))
         }
@@ -326,7 +329,7 @@ async fn run_job_builtin(
             let Some(id) = parse_job_id(specifier) else {
                 return Ok(Some(1));
             };
-            match jobs.disown(id) {
+            match jobs.disown(id).await {
                 Ok(_) => {
                     println!("[{id}] disowned");
                     Ok(Some(0))
@@ -351,37 +354,43 @@ async fn run_job_builtin(
             };
             background_job(jobs, id).await
         }
-        ["kill", specifier] => {
+        ["kill", specifier] if specifier.starts_with('%') => {
             let Some(id) = parse_job_id(specifier) else {
                 return Ok(Some(1));
             };
-            match jobs.kill(id, false).await {
-                Ok(result) => {
-                    println!("[{id}] sent {}", result.signal);
-                    Ok(Some(0))
-                }
-                Err(error) => {
-                    eprintln!("osh: {error}");
-                    Ok(Some(1))
-                }
-            }
+            signal_job(jobs, id, ProcessSignal::Terminate).await
         }
-        ["kill", force, specifier] if matches!(*force, "-9" | "-KILL" | "-SIGKILL") => {
+        ["kill", signal, specifier] => {
+            let signal = match signal.parse::<ProcessSignal>() {
+                Ok(signal) => signal,
+                Err(error) => {
+                    eprintln!("osh: {error}");
+                    return Ok(Some(1));
+                }
+            };
             let Some(id) = parse_job_id(specifier) else {
                 return Ok(Some(1));
             };
-            match jobs.kill(id, true).await {
-                Ok(result) => {
-                    println!("[{id}] sent {}", result.signal);
-                    Ok(Some(0))
-                }
-                Err(error) => {
-                    eprintln!("osh: {error}");
-                    Ok(Some(1))
-                }
-            }
+            signal_job(jobs, id, signal).await
         }
         _ => Ok(None),
+    }
+}
+
+async fn signal_job(
+    jobs: &JobManager,
+    id: JobId,
+    signal: ProcessSignal,
+) -> Result<Option<u8>, CliError> {
+    match jobs.signal(id, signal).await {
+        Ok(result) => {
+            println!("[{id}] sent {}", result.signal);
+            Ok(Some(0))
+        }
+        Err(error) => {
+            eprintln!("osh: {error}");
+            Ok(Some(1))
+        }
     }
 }
 
@@ -413,6 +422,10 @@ async fn foreground_job(
     if info.state == JobState::Done {
         println!("[{id}] exit {}", info.exit_code.unwrap_or(1));
         return Ok(Some(info.exit_code.unwrap_or(1)));
+    }
+    if !info.interactive {
+        eprintln!("osh: job `{id}` is not attached to a terminal");
+        return Ok(Some(1));
     }
     let Some(process_group) = info.process_group else {
         eprintln!("osh: job `{id}` has no process group");

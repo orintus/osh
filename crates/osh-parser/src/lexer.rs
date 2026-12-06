@@ -61,6 +61,13 @@ pub fn lex(source: &str) -> Result<Vec<Token>, ParseError> {
 
     while let Some((offset, character)) = chars.next() {
         match character {
+            '\n' => {
+                push_word(&mut tokens, &mut current, &mut word_started, offset);
+                tokens.push(Token {
+                    kind: TokenKind::Sequence,
+                    offset,
+                });
+            }
             character if character.is_whitespace() => {
                 push_word(&mut tokens, &mut current, &mut word_started, offset);
             }
@@ -182,6 +189,11 @@ pub fn lex(source: &str) -> Result<Vec<Token>, ParseError> {
                     kind: TokenKind::Sequence,
                     offset,
                 });
+            }
+            '#' if !word_started => {
+                while chars.peek().is_some_and(|(_, next)| *next != '\n') {
+                    chars.next();
+                }
             }
             '(' | ')' => {
                 return Err(ParseError::UnsupportedOperator {
@@ -402,6 +414,28 @@ mod tests {
                 TokenKind::AndIf,
                 TokenKind::Word("printf".to_owned()),
                 TokenKind::Word("c".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn newlines_separate_script_commands_and_comments_are_ignored() {
+        let tokens = lex("printf one\n# ignored\nprintf '# two'\n").expect("script syntax");
+        let kinds = tokens
+            .into_iter()
+            .map(|token| token.kind)
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            kinds,
+            [
+                TokenKind::Word("printf".to_owned()),
+                TokenKind::Word("one".to_owned()),
+                TokenKind::Sequence,
+                TokenKind::Sequence,
+                TokenKind::Word("printf".to_owned()),
+                TokenKind::Word("# two".to_owned()),
+                TokenKind::Sequence,
             ]
         );
     }

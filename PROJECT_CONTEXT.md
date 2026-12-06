@@ -233,10 +233,13 @@ Not implemented or explicitly excluded from Alpha.4:
   and external-command-to-primitive streaming.
 - Builtin execution inside pipelines or redirected builtin output.
 - Arithmetic and `test` expressions, functions, arrays, aliases, `case`,
-  `until`, subshells/grouping, and script-level job control.
+  `until`, subshells/grouping, script positional parameters and multiline
+  control-form editing.
 - Human REPL job control is implemented, including terminal foreground-group
   transfer, Ctrl-Z, `fg`, `bg`, SIGCONT and SIGTTIN behavior.
-- Disowned jobs do not yet survive shell-process exit.
+- `.osh` scripts use the same job table and configurable signal model.
+- Disowned jobs survive shell-process exit through OS process reparenting;
+  reattaching them from a later Osh process is not implemented.
 - General fd duplication beyond `2>&1`, heredoc expansion, and `<<-`.
 - ANSI/CR sanitization and `interactive_required` preflight.
 - stdout/stderr chunk streaming; complete output remains in final results and

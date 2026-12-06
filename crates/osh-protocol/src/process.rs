@@ -1,3 +1,5 @@
+use std::{fmt, str::FromStr};
+
 use serde::{Deserialize, Serialize};
 
 use crate::{BoxFuture, ProcessHandle, RequestId, SessionId};
@@ -44,7 +46,82 @@ pub struct ProcessKillResult {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessSignal {
+    Hangup,
+    Interrupt,
+    Quit,
+    Kill,
+    Terminate,
+    Stop,
     Continue,
+}
+
+impl ProcessSignal {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Hangup => "SIGHUP",
+            Self::Interrupt => "SIGINT",
+            Self::Quit => "SIGQUIT",
+            Self::Kill => "SIGKILL",
+            Self::Terminate => "SIGTERM",
+            Self::Stop => "SIGSTOP",
+            Self::Continue => "SIGCONT",
+        }
+    }
+
+    #[must_use]
+    pub const fn interrupts_job(self) -> bool {
+        matches!(
+            self,
+            Self::Hangup | Self::Interrupt | Self::Quit | Self::Kill | Self::Terminate
+        )
+    }
+
+    #[must_use]
+    pub const fn stops_job(self) -> bool {
+        matches!(self, Self::Stop)
+    }
+}
+
+impl fmt::Display for ProcessSignal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
+impl FromStr for ProcessSignal {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let value = value
+            .strip_prefix('-')
+            .unwrap_or(value)
+            .to_ascii_uppercase();
+        let value = value.strip_prefix("SIG").unwrap_or(&value);
+        match value {
+            "HUP" | "1" => Ok(Self::Hangup),
+            "INT" | "2" => Ok(Self::Interrupt),
+            "QUIT" | "3" => Ok(Self::Quit),
+            "KILL" | "9" => Ok(Self::Kill),
+            "TERM" | "15" => Ok(Self::Terminate),
+            "STOP" | "19" => Ok(Self::Stop),
+            "CONT" | "18" => Ok(Self::Continue),
+            _ => Err(format!("unknown signal `{value}`")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ProcessSignal;
+
+    #[test]
+    fn parses_signal_names_and_numbers() {
+        assert_eq!("sigterm".parse(), Ok(ProcessSignal::Terminate));
+        assert_eq!("-9".parse(), Ok(ProcessSignal::Kill));
+        assert_eq!("18".parse(), Ok(ProcessSignal::Continue));
+        assert!("BOGUS".parse::<ProcessSignal>().is_err());
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

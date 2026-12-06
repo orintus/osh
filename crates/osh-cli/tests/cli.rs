@@ -3,7 +3,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
@@ -17,6 +17,68 @@ fn executes_a_simple_command_directly() {
     assert_eq!(output.stdout, b"hello");
     assert!(!output.stdout.contains(&b'\x1b'));
     assert!(!output.stderr.contains(&b'\x1b'));
+}
+
+#[test]
+fn executes_a_script_with_job_control() {
+    let directory = TempDirectory::new("script-job-control");
+    let script = directory.path().join("tasks.osh");
+    fs::write(
+        &script,
+        "# script comment\nprintf 'first\\n'\nsleep 0.2 &\njobs\nwait\nprintf 'last\\n'\n",
+    )
+    .expect("write script");
+
+    let output = osh_in(directory.path(), [script.to_str().expect("script path")]);
+
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("first"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("[%1]"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("last"));
+    assert!(!output.stdout.contains(&b'\x1b'));
+}
+
+#[test]
+fn disowned_script_job_survives_shell_exit() {
+    let directory = TempDirectory::new("disowned-job");
+    let marker = directory.path().join("detached.done");
+    let worker = directory.path().join("worker");
+    write_executable(
+        &worker,
+        &format!(
+            "#!/bin/sh\nsleep 0.5\nprintf done > '{}'\n",
+            marker.display()
+        ),
+    );
+    let script = directory.path().join("detach.osh");
+    fs::write(&script, "./worker &\ndisown %1\n").expect("write detach script");
+
+    let output = osh_in(directory.path(), [script.to_str().expect("script path")]);
+
+    assert!(output.status.success());
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !marker.exists() {
+        assert!(Instant::now() < deadline, "disowned job did not continue");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+#[test]
+fn script_jobs_accept_stop_and_continue_signals() {
+    let directory = TempDirectory::new("script-signals");
+    let script = directory.path().join("signals.osh");
+    fs::write(
+        &script,
+        "sleep 1 &\nsleep 0.1\nkill -STOP %1\njobs\nkill -CONT %1\njobs\nwait\n",
+    )
+    .expect("write signal script");
+
+    let output = osh_in(directory.path(), [script.to_str().expect("script path")]);
+
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Stopped"), "{stdout}");
+    assert!(stdout.contains("Running"), "{stdout}");
 }
 
 #[test]
@@ -100,6 +162,23 @@ fn repl_kills_a_background_job_by_handle() {
 
     assert!(output.contains("[%1] sent SIGTERM"), "{output}");
     assert!(output.contains("143"), "{output}");
+}
+
+#[test]
+fn repl_sends_configurable_job_signals() {
+    let (success, output) = run_in_pty(
+        &[],
+        Some(
+            "sleep 30 &\rkill -STOP %1\rjobs\rkill -CONT %1\rjobs\rkill -INT %1\rwait\rtrue\rexit\r",
+        ),
+    );
+
+    assert!(success, "{output}");
+    assert!(output.contains("[%1] sent SIGSTOP"), "{output}");
+    assert!(output.contains("[%1] Stopped"), "{output}");
+    assert!(output.contains("[%1] sent SIGCONT"), "{output}");
+    assert!(output.contains("[%1] Running"), "{output}");
+    assert!(output.contains("[%1] sent SIGINT"), "{output}");
 }
 
 #[test]

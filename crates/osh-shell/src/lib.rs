@@ -126,6 +126,8 @@ pub enum JobError {
     Stopped(JobId),
     #[error("job `{0}` is not resumable in the foreground")]
     ForegroundUnsupported(JobId),
+    #[error("job `{0}` has not started a process yet")]
+    NotStarted(JobId),
     #[error("process control is unavailable")]
     ProcessControlUnavailable,
     #[error("process control failed: {0}")]
@@ -185,6 +187,7 @@ impl JobManager {
                     exit_code: None,
                     cwd: spec.cwd,
                     interactive: spec.interactive,
+                    task_active: true,
                     cancellation: spec.cancellation,
                     completion_tx: completion_tx.clone(),
                     completion,
@@ -205,6 +208,7 @@ impl JobManager {
                     JobState::Done
                 };
                 job.exit_code = Some(result.exit_code);
+                job.task_active = false;
             }
             let _ = completion_tx.send(Some(result));
         });
@@ -292,8 +296,24 @@ impl JobManager {
         results
     }
 
-    pub fn disown(&self, id: JobId) -> Result<JobInfo, JobError> {
+    pub async fn disown(&self, id: JobId) -> Result<JobInfo, JobError> {
         let info = self.inspect(id)?;
+        if self.process_controller.is_some()
+            && info.state != JobState::Done
+            && info.process_group.is_none()
+        {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                let current = self.inspect(id)?;
+                if current.state == JobState::Done || current.process_group.is_some() {
+                    break;
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(JobError::NotStarted(id));
+                }
+            }
+        }
         let mut table = self.lock();
         let job = table.jobs.remove(&id).ok_or(JobError::UnknownJob(id))?;
         table.disowned.insert(id, job);
@@ -301,15 +321,13 @@ impl JobManager {
     }
 
     pub async fn shutdown(&self) {
-        let (tracked, disowned, controller) = {
+        let (jobs, controller) = {
             let table = self.lock();
             (
                 table.jobs.values().cloned().collect::<Vec<_>>(),
-                table.disowned.values().cloned().collect::<Vec<_>>(),
                 self.process_controller.clone(),
             )
         };
-        let jobs = tracked.into_iter().chain(disowned).collect::<Vec<_>>();
         for job in &jobs {
             if let Some(controller) = &controller {
                 for process in controller
@@ -359,6 +377,7 @@ impl JobManager {
                 exit_code: Some(148),
                 cwd: spec.cwd,
                 interactive: true,
+                task_active: false,
                 cancellation: spec.cancellation,
                 completion_tx,
                 completion,
@@ -368,23 +387,20 @@ impl JobManager {
     }
 
     pub async fn resume(&self, id: JobId) -> Result<(), JobError> {
-        let (session_id, request_id, cwd, interactive, state, completion_tx) = {
+        let (session_id, request_id, cwd, state, task_active, completion_tx) = {
             let table = self.lock();
             let job = table.jobs.get(&id).ok_or(JobError::UnknownJob(id))?;
             (
                 job.session_id.clone(),
                 job.request_id.clone(),
                 job.cwd.clone(),
-                job.interactive,
                 job.state,
+                job.task_active,
                 job.completion_tx.clone(),
             )
         };
         if state == JobState::Done {
             return Err(JobError::AlreadyFinished(id));
-        }
-        if !interactive {
-            return Err(JobError::ForegroundUnsupported(id));
         }
         if state == JobState::Running {
             return Ok(());
@@ -407,12 +423,30 @@ impl JobManager {
             job.exit_code = None;
         }
         let _ = completion_tx.send(None);
-        self.spawn_waiter(id, session_id, request_id, cwd, completion_tx, controller);
+        if !task_active {
+            self.spawn_waiter(id, session_id, request_id, cwd, completion_tx, controller);
+        }
         Ok(())
     }
 
     pub async fn kill(&self, id: JobId, force: bool) -> Result<JobKillResult, JobError> {
-        let (session_id, request_id, cancellation, state, cwd, completion_tx) = {
+        self.signal(
+            id,
+            if force {
+                ProcessSignal::Kill
+            } else {
+                ProcessSignal::Terminate
+            },
+        )
+        .await
+    }
+
+    pub async fn signal(
+        &self,
+        id: JobId,
+        signal: ProcessSignal,
+    ) -> Result<JobKillResult, JobError> {
+        let (session_id, request_id, cancellation, state, task_active, cwd, completion_tx) = {
             let table = self.lock();
             let job = table.jobs.get(&id).ok_or(JobError::UnknownJob(id))?;
             (
@@ -420,6 +454,7 @@ impl JobManager {
                 job.request_id.clone(),
                 job.cancellation.clone(),
                 job.state,
+                job.task_active,
                 job.cwd.clone(),
                 job.completion_tx.clone(),
             )
@@ -427,41 +462,41 @@ impl JobManager {
         if state == JobState::Done {
             return Err(JobError::AlreadyFinished(id));
         }
+        if signal == ProcessSignal::Continue {
+            self.resume(id).await?;
+            return Ok(JobKillResult {
+                signal: signal.to_string(),
+                processes_signaled: 0,
+            });
+        }
         let Some(controller) = &self.process_controller else {
             cancellation.cancel();
             return Ok(JobKillResult {
-                signal: "cancel".to_owned(),
+                signal: signal.to_string(),
                 processes_signaled: 0,
             });
         };
-        let handles = controller
-            .list(&session_id)
-            .into_iter()
-            .filter(|process| process.request_id == request_id)
-            .map(|process| process.handle)
-            .collect::<Vec<_>>();
-        if handles.is_empty() {
+        let processes_signaled = controller
+            .send_signal(&session_id, &request_id, signal)
+            .await
+            .map_err(|error| {
+                JobError::ProcessControl(format!("{}: {}", error.code, error.message))
+            })?;
+        if processes_signaled == 0 {
             cancellation.cancel();
             return Ok(JobKillResult {
-                signal: "cancel".to_owned(),
+                signal: signal.to_string(),
                 processes_signaled: 0,
             });
         }
-        let mut processes_signaled = 0;
-        let signal = if force { "SIGKILL" } else { "SIGTERM" };
-        for handle in handles {
-            match controller.kill(&session_id, &handle, force).await {
-                Ok(_) => processes_signaled += 1,
-                Err(error) if error.code == "process_not_found" => {}
-                Err(error) => {
-                    return Err(JobError::ProcessControl(format!(
-                        "{}: {}",
-                        error.code, error.message
-                    )));
-                }
+        if signal.stops_job() {
+            let mut table = self.lock();
+            if let Some(job) = table.jobs.get_mut(&id) {
+                job.state = JobState::Stopped;
+                job.exit_code = Some(148);
             }
         }
-        if state == JobState::Stopped {
+        if signal.interrupts_job() && state == JobState::Stopped {
             let _ = controller
                 .send_signal(&session_id, &request_id, ProcessSignal::Continue)
                 .await;
@@ -472,17 +507,19 @@ impl JobManager {
                 }
             }
             let _ = completion_tx.send(None);
-            self.spawn_waiter(
-                id,
-                session_id,
-                request_id,
-                cwd,
-                completion_tx,
-                controller.clone(),
-            );
+            if !task_active {
+                self.spawn_waiter(
+                    id,
+                    session_id,
+                    request_id,
+                    cwd,
+                    completion_tx,
+                    controller.clone(),
+                );
+            }
         }
         Ok(JobKillResult {
-            signal: signal.to_owned(),
+            signal: signal.to_string(),
             processes_signaled,
         })
     }
@@ -529,6 +566,7 @@ impl JobManager {
             {
                 job.state = state;
                 job.exit_code = exit_code;
+                job.task_active = false;
             }
             let _ = completion_tx.send(Some(result));
         });
@@ -572,6 +610,7 @@ struct Job {
     exit_code: Option<u8>,
     cwd: PathBuf,
     interactive: bool,
+    task_active: bool,
     cancellation: Cancellation,
     completion_tx: watch::Sender<Option<ExecutionResult>>,
     completion: watch::Receiver<Option<ExecutionResult>>,
@@ -717,7 +756,7 @@ mod tests {
             },
         );
 
-        let info = jobs.disown(id).expect("disowned job");
+        let info = jobs.disown(id).await.expect("disowned job");
         assert_eq!(info.command, "slow background command");
         assert_eq!(jobs.inspect(id), Err(JobError::UnknownJob(id)));
         tokio::time::timeout(std::time::Duration::from_secs(1), completed.notified())

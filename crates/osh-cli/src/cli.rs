@@ -7,7 +7,8 @@ use osh_protocol::{DEFAULT_OUTPUT_LIMIT_BYTES, DEFAULT_TIMEOUT_MS};
 #[command(
     name = "osh",
     about = "AI-native shell execution engine",
-    disable_version_flag = true
+    disable_version_flag = true,
+    subcommand_precedence_over_arg = true
 )]
 pub struct Cli {
     /// Print detailed build information.
@@ -17,6 +18,22 @@ pub struct Cli {
     /// Execute one POSIX-compatible command source.
     #[arg(short = 'c', long = "command", value_name = "SOURCE")]
     pub command: Option<String>,
+
+    /// Execute an Osh script.
+    #[arg(
+        value_name = "FILE",
+        value_hint = clap::ValueHint::FilePath,
+        conflicts_with_all = ["command", "mcp", "version"]
+    )]
+    pub script: Option<PathBuf>,
+
+    /// Arguments passed to an Osh script.
+    #[arg(
+        value_name = "ARGS",
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
+    pub script_args: Vec<String>,
 
     /// Emit the versioned structured result instead of human output.
     #[arg(long, global = true)]
@@ -114,5 +131,17 @@ mod tests {
 
         let command = Cli::try_parse_from(["osh", "-c", "vim"]).expect("command should parse");
         assert_eq!(command.command.as_deref(), Some("vim"));
+    }
+
+    #[test]
+    fn parses_script_and_arguments() {
+        let script =
+            Cli::try_parse_from(["osh", "tasks.osh", "one", "-x"]).expect("script should parse");
+
+        assert_eq!(
+            script.script.as_deref(),
+            Some(std::path::Path::new("tasks.osh"))
+        );
+        assert_eq!(script.script_args, ["one", "-x"]);
     }
 }

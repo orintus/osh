@@ -344,14 +344,21 @@ fn scenario_5_repl_cancel_and_one_shot_pty_cleanup() {
 
     for (name, disown) in [("tracked-job", false), ("disowned-job", true)] {
         let pid_file = directory.path().join(format!("{name}.pid"));
+        let done_file = directory.path().join(format!("{name}.done"));
         let executable = directory.path().join(name);
-        write_executable(
-            &executable,
-            &format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$$\" > '{}'\nsleep 30\n",
+        let body = if disown {
+            format!(
+                "printf '%s\\n' \"$$\" > '{}'\nsleep 1\nprintf done > '{}'\n",
+                pid_file.display(),
+                done_file.display()
+            )
+        } else {
+            format!(
+                "printf '%s\\n' \"$$\" > '{}'\nsleep 30\n",
                 pid_file.display()
-            ),
-        );
+            )
+        };
+        write_executable(&executable, &format!("#!/bin/sh\n{body}"));
         let command = format!("./{name} &\r");
         let mut writes = vec![(Duration::from_millis(400), command.as_bytes())];
         if disown {
@@ -366,6 +373,16 @@ fn scenario_5_repl_cancel_and_one_shot_pty_cleanup() {
             .trim()
             .parse::<u32>()
             .expect("parse background job pid");
+        if disown {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !done_file.exists() {
+                assert!(
+                    Instant::now() < deadline,
+                    "disowned job did not continue after shell exit"
+                );
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
         wait_for_no_process_group(process_group);
     }
 }

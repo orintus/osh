@@ -20,6 +20,7 @@ pub struct ProcessSpec {
     pub workspace_root: Option<PathBuf>,
     pub io_mode: CommandIoMode,
     pub terminal_foreground: bool,
+    pub kill_on_drop: bool,
     pub artifact_dir: Option<PathBuf>,
     pub cancellation: Cancellation,
     pub timeout_ms: u64,

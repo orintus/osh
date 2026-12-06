@@ -38,13 +38,17 @@ Implemented in the current development slice:
 - Ctrl-Z stops the foreground group; `fg`, `bg` and SIGCONT restore or keep it
   running with the correct terminal ownership.
 - Background terminal reads follow SIGTTIN and can be foregrounded.
-- Shell exit and disown cleanup tracked process groups without descendants.
+- Shell exit cleans tracked process groups without descendants.
+- `osh FILE.osh` executes scripts with the same background-job and signal
+  commands.
+- `kill` accepts HUP, INT, QUIT, KILL, TERM, STOP and CONT by name or number.
+- Disowned jobs survive shell-process exit through OS process reparenting.
 
 Still open in this workstream:
 
-- Shell-exit policy and detached survival for disowned jobs.
-- Job control inside non-interactive scripts.
-- User-selectable signal names beyond the current job-control set.
+- Script positional parameters and multiline control-form editing.
+- Reattaching a detached job from a later Osh process.
+- Signals outside the documented job-control set.
 
 ### Current validation
 

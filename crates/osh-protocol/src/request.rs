@@ -63,6 +63,8 @@ pub struct ExecutionRequest {
     pub io_mode: CommandIoMode,
     #[serde(skip, default = "default_terminal_foreground")]
     pub terminal_foreground: bool,
+    #[serde(skip, default = "default_kill_on_drop")]
+    pub kill_on_drop: bool,
     #[serde(skip)]
     pub cancellation: Cancellation,
 }
@@ -82,6 +84,7 @@ impl ExecutionRequest {
             output_limit_bytes: DEFAULT_OUTPUT_LIMIT_BYTES,
             io_mode: CommandIoMode::Pipe,
             terminal_foreground: true,
+            kill_on_drop: true,
             cancellation: Cancellation::new(),
         }
     }
@@ -98,6 +101,7 @@ impl ExecutionRequest {
             output_limit_bytes: DEFAULT_OUTPUT_LIMIT_BYTES,
             io_mode: CommandIoMode::Pipe,
             terminal_foreground: true,
+            kill_on_drop: true,
             cancellation: Cancellation::new(),
         }
     }
@@ -141,6 +145,10 @@ const fn default_io_mode() -> CommandIoMode {
 }
 
 const fn default_terminal_foreground() -> bool {
+    true
+}
+
+const fn default_kill_on_drop() -> bool {
     true
 }
 

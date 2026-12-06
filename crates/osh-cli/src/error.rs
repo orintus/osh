@@ -12,6 +12,8 @@ pub enum CliError {
     ManagedWorkspaceRootRequired,
     #[error("serve requires `--stdio`")]
     ServeRequiresStdio,
+    #[error("script arguments are not implemented yet")]
+    ScriptArgumentsUnsupported,
     #[error("failed to determine current directory: {0}")]
     CurrentDirectory(#[source] io::Error),
     #[error(transparent)]
@@ -40,6 +42,7 @@ impl CliError {
             | Self::ConflictingModes
             | Self::ManagedWorkspaceRootRequired
             | Self::ServeRequiresStdio
+            | Self::ScriptArgumentsUnsupported
             | Self::InvalidArguments(_) => 2,
             Self::CurrentDirectory(_)
             | Self::Session(_)
@@ -58,6 +61,7 @@ impl CliError {
             Self::ConflictingModes => "conflicting_modes",
             Self::ManagedWorkspaceRootRequired => "managed_workspace_required",
             Self::ServeRequiresStdio => "serve_requires_stdio",
+            Self::ScriptArgumentsUnsupported => "script_arguments_unsupported",
             Self::CurrentDirectory(_) => "current_directory_unavailable",
             Self::Session(_) => "session_error",
             Self::SessionManager(_) => "session_service_error",
@@ -79,6 +83,9 @@ impl CliError {
                 "add `--workspace-root <PATH>` and explicit capability flags"
             }
             Self::ServeRequiresStdio => "run `osh serve --stdio`",
+            Self::ScriptArgumentsUnsupported => {
+                "run the script without positional arguments until parameter support lands"
+            }
             Self::CurrentDirectory(_) => "run from an accessible directory or pass `--cwd`",
             Self::Session(_) => "verify the workspace, cwd, and requested capabilities",
             Self::SessionManager(_) => "refresh the session list or create a new session",

@@ -108,7 +108,7 @@ async fn run_native(
             .args(&invocation.arguments)
             .current_dir(&spec.cwd)
             .envs(&spec.environment)
-            .kill_on_drop(true);
+            .kill_on_drop(spec.kill_on_drop);
 
         let input_data = if let Some(data) = &stage.redirects.stdin_data {
             Some(data.as_bytes().to_vec())
@@ -1328,6 +1328,7 @@ mod tests {
             timeout_ms: 10_000,
             output_limit_bytes: 1024,
             terminal_foreground: false,
+            kill_on_drop: true,
         });
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(30)).await;

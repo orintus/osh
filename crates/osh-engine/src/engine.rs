@@ -478,6 +478,7 @@ impl Engine {
             artifact_dir: Some(session.artifact_dir().to_path_buf()),
             io_mode: request.io_mode,
             terminal_foreground: request.terminal_foreground,
+            kill_on_drop: request.kill_on_drop,
             cancellation: request.cancellation.clone(),
             timeout_ms: request.timeout_ms,
             output_limit_bytes: request.output_limit_bytes,

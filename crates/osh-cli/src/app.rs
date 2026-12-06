@@ -15,7 +15,7 @@ use crate::{
     error::CliError,
     output::write_result,
     profile::is_terminal_command,
-    repl,
+    repl, script,
     serve::serve_stdio,
     session::create_session,
 };
@@ -82,6 +82,22 @@ pub async fn run(cli: Cli) -> Result<u8, CliError> {
         let session_id = manager.create(&session_cwd, policy).await?;
         osh_mcp::run_stdio(manager, session_id, registry).await?;
         return Ok(0);
+    }
+
+    if let Some(path) = cli.script {
+        if !cli.script_args.is_empty() {
+            return Err(CliError::ScriptArgumentsUnsupported);
+        }
+        return script::run(
+            &path,
+            &session_cwd,
+            policy,
+            cli.timeout_ms,
+            cli.output_limit_bytes,
+            cli.max_loop_iterations,
+            cli.json,
+        )
+        .await;
     }
 
     let Some(source) = cli.command else {
