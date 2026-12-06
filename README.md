@@ -91,7 +91,7 @@ required toolchain automatically.
 Clone the repository:
 
 ```sh
-git clone https://github.com/orintus/oshell.git
+git clone https://github.com/orintus/osh.git
 cd osh
 ```
 
