@@ -1,9 +1,7 @@
-use std::{
-    env,
-    ffi::OsString,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{env, ffi::OsString, path::PathBuf};
+
+#[cfg(target_os = "macos")]
+use std::{fs, path::Path};
 
 pub fn effective_path() -> OsString {
     let inherited = env::var_os("PATH").unwrap_or_default();
