@@ -16,6 +16,7 @@ Osh adds a presentation-only Human TTY Layer. It may provide:
 - Shell-syntax highlighting while editing REPL input.
 - Deterministic local completion for commands, paths and environment names.
 - History-prefix inline hints rendered as dim suffix text at the cursor end.
+- Tab accepts an active hint before attempting ordinary completion.
 - A human rendering of `ExecutionResult` with grouped status, output, data,
   artifact and failure sections.
 

@@ -23,7 +23,9 @@ use osh_shell::{
     is_stopped_result, split_program,
 };
 use rustyline::{
-    Config, Editor, config::CompletionType, error::ReadlineError, history::FileHistory,
+    Cmd, ConditionalEventHandler, Config, Editor, Event, EventContext, EventHandler, KeyCode,
+    KeyEvent, Modifiers, RepeatCount, config::CompletionType, error::ReadlineError,
+    history::FileHistory,
 };
 
 use crate::{
@@ -90,6 +92,10 @@ pub async fn run(
         .build();
     let mut editor = Editor::<TtyHelper, FileHistory>::with_config(config)
         .map_err(|error| CliError::Repl(error.to_string()))?;
+    editor.bind_sequence(
+        Event::from(KeyEvent(KeyCode::Tab, Modifiers::NONE)),
+        EventHandler::Conditional(Box::new(TabHintHandler)),
+    );
     let color = std::io::stdout().is_terminal() && color_enabled();
     let settings = ReplSettings {
         timeout_ms,
@@ -254,6 +260,20 @@ pub async fn run(
     jobs.shutdown().await;
     let _ = editor.save_history(&history_path);
     Ok(last_exit)
+}
+
+struct TabHintHandler;
+
+impl ConditionalEventHandler for TabHintHandler {
+    fn handle(
+        &self,
+        _event: &Event,
+        _repeat: RepeatCount,
+        _positive: bool,
+        context: &EventContext,
+    ) -> Option<Cmd> {
+        context.has_hint().then_some(Cmd::CompleteHint)
+    }
 }
 
 async fn load_config_file(

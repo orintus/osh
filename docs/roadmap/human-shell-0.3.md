@@ -113,7 +113,8 @@ Still open:
 Implemented in the current development slice:
 
 - Persistent history with latest-prefix dim inline hints.
-- Right-arrow acceptance of the suggested history suffix.
+- Tab and Right acceptance of the suggested history suffix; Tab falls back to
+  ordinary completion when no hint is present.
 - Deterministic Tab completion for builtins, aliases, executables, paths and
   environment names.
 - Semantic syntax highlighting and configurable colored prompts.

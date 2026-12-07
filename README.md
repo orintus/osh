@@ -156,8 +156,9 @@ color and `{branch}` uses the Git-branch color. A non-zero `{exit}` is
 highlighted as an error.
 
 When editing at the end of a line, history entries beginning with the current
-text appear as dim inline suggestions. Press Right to accept the suggested
-suffix or continue typing to ignore it.
+text appear as dim inline suggestions. Press Tab or Right to accept the
+suggested suffix; when no history hint exists, Tab performs ordinary command
+and path completion.
 
 Aliases participate in command completion and highlighting. History remains
 under `$XDG_STATE_HOME/osh/history`, fallbacking to

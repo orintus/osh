@@ -337,6 +337,15 @@ fn repl_shows_history_suffix_as_inline_hint() {
 }
 
 #[test]
+fn repl_tab_accepts_history_hint_before_completion() {
+    let (success, output) =
+        run_in_pty_with_history(&[], Some("printf hist\t\rexit\r"), "printf history-tab\n");
+
+    assert!(success, "{output}");
+    assert!(output.contains("history-tab"), "{output}");
+}
+
+#[test]
 fn piped_ls_remains_ansi_free_and_line_oriented() {
     let directory = TempDirectory::new("piped-ls");
     fs::create_dir(directory.path().join("folder")).expect("create directory");
