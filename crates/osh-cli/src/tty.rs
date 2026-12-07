@@ -25,6 +25,11 @@ const BUILTINS: &[&str] = &[
     "pwd",
     "export",
     "unset",
+    "source",
+    "alias",
+    "abbr",
+    "prompt",
+    "set",
     "tx.begin",
     "tx.commit",
     "tx.rollback",
@@ -362,8 +367,8 @@ impl TtyHelper {
             });
         }
         path_commands(self, &context.path)
-            .binary_search_by(|candidate| candidate.as_str().cmp(command))
-            .is_ok()
+            .iter()
+            .any(|candidate| candidate == command)
     }
 }
 
@@ -875,6 +880,48 @@ mod tests {
                 .iter()
                 .any(|candidate| candidate.replacement == "greet")
         );
+    }
+
+    #[test]
+    fn recognizes_configuration_directives_as_builtins() {
+        for command in ["source", "alias", "abbr", "prompt", "set"] {
+            assert!(
+                super::BUILTINS.contains(&command),
+                "{command} should be highlighted as a builtin"
+            );
+        }
+    }
+
+    #[test]
+    fn recognizes_executables_found_in_path() {
+        let directory =
+            std::env::temp_dir().join(format!("osh-tty-path-command-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("command directory");
+        let command = directory.join("cargo");
+        std::fs::write(&command, "").expect("command fixture");
+        let mut permissions = std::fs::metadata(&command)
+            .expect("command metadata")
+            .permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+        std::fs::set_permissions(&command, permissions).expect("command permissions");
+        let context = CompletionContext {
+            cwd: directory.clone(),
+            path: directory.display().to_string(),
+            environment_names: BTreeSet::new(),
+            managed_root: None,
+            execute_allowed: true,
+            aliases: BTreeSet::new(),
+        };
+        let helper = TtyHelper {
+            context: Mutex::new(context),
+            command_cache: Mutex::default(),
+            history: Mutex::new(Vec::new()),
+            color: false,
+        };
+
+        assert!(helper.is_known_command("cargo"));
+        assert!(!helper.is_known_command("cargo-missing"));
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
