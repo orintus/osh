@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
     str::FromStr,
     sync::Arc,
+    time::Duration,
 };
 
 use crossterm::{
@@ -109,6 +110,7 @@ pub async fn run(
     }
     println!();
     std::io::stdout().flush().map_err(CliError::Output)?;
+    std::thread::sleep(Duration::from_millis(100));
     let mut source = String::new();
     let mut last_exit = 0_u8;
     let mut command_running = false;
