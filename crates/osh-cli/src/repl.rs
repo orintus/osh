@@ -109,6 +109,7 @@ pub async fn run(
         helper.replace_history(history_entries);
     }
     println!();
+    println!();
     std::io::stdout().flush().map_err(CliError::Output)?;
     std::thread::sleep(Duration::from_millis(200));
     let mut source = String::new();
