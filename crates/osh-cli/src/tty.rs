@@ -467,7 +467,7 @@ fn path_commands(helper: &TtyHelper, path: &str) -> Vec<String> {
     let mut commands = env::split_paths(path)
         .flat_map(|directory| fs::read_dir(directory).into_iter().flatten().flatten())
         .filter_map(|entry| {
-            let metadata = entry.metadata().ok()?;
+            let metadata = fs::metadata(entry.path()).ok()?;
             if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
                 return None;
             }
@@ -921,6 +921,38 @@ mod tests {
 
         assert!(helper.is_known_command("cargo"));
         assert!(!helper.is_known_command("cargo-missing"));
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn recognizes_symlinked_executables_found_in_path() {
+        let directory =
+            std::env::temp_dir().join(format!("osh-tty-path-symlink-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("command directory");
+        let target = directory.join("rustup");
+        std::fs::write(&target, "").expect("command target");
+        let mut permissions = std::fs::metadata(&target)
+            .expect("command metadata")
+            .permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+        std::fs::set_permissions(&target, permissions).expect("command permissions");
+        std::os::unix::fs::symlink("rustup", directory.join("cargo")).expect("command symlink");
+        let context = CompletionContext {
+            cwd: directory.clone(),
+            path: directory.display().to_string(),
+            environment_names: BTreeSet::new(),
+            managed_root: None,
+            execute_allowed: true,
+            aliases: BTreeSet::new(),
+        };
+        let helper = TtyHelper {
+            context: Mutex::new(context),
+            command_cache: Mutex::default(),
+            history: Mutex::new(Vec::new()),
+            color: false,
+        };
+
+        assert!(helper.is_known_command("cargo"));
         let _ = std::fs::remove_dir_all(directory);
     }
 
