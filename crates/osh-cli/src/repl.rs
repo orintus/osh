@@ -107,6 +107,8 @@ pub async fn run(
     if let Some(helper) = editor.helper_mut() {
         helper.replace_history(history_entries);
     }
+    println!();
+    std::io::stdout().flush().map_err(CliError::Output)?;
     let mut source = String::new();
     let mut last_exit = 0_u8;
     let mut command_running = false;
