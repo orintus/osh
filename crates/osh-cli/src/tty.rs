@@ -18,7 +18,7 @@ use rustyline::{
     validate::Validator,
 };
 
-use crate::shell::ShellState;
+use crate::{shell::ShellState, terminal_integration::PromptRepaintState};
 
 const BUILTINS: &[&str] = &[
     "cd",
@@ -204,6 +204,7 @@ pub struct TtyHelper {
     context: Mutex<CompletionContext>,
     command_cache: Mutex<CommandCache>,
     history: Mutex<Vec<String>>,
+    repaint_state: PromptRepaintState,
     color: bool,
 }
 
@@ -225,11 +226,17 @@ struct CommandCache {
 
 impl TtyHelper {
     #[must_use]
-    pub fn from_session(session: &Session, color: bool, shell: &ShellState) -> Self {
+    pub fn from_session(
+        session: &Session,
+        color: bool,
+        shell: &ShellState,
+        repaint_state: PromptRepaintState,
+    ) -> Self {
         Self {
             context: Mutex::new(CompletionContext::from_session(session, shell)),
             command_cache: Mutex::new(CommandCache::default()),
             history: Mutex::new(Vec::new()),
+            repaint_state,
             color,
         }
     }
@@ -298,6 +305,7 @@ impl Hinter for TtyHelper {
     type Hint = String;
 
     fn hint(&self, line: &str, pos: usize, _context: &Context<'_>) -> Option<Self::Hint> {
+        self.repaint_state.set_empty(line.is_empty());
         if line.is_empty() || pos < line.len() {
             return None;
         }
@@ -870,6 +878,7 @@ mod tests {
             context: Mutex::new(context.clone()),
             command_cache: Mutex::default(),
             history: Mutex::new(Vec::new()),
+            repaint_state: super::PromptRepaintState::default(),
             color: false,
         };
         let candidates = complete_commands(&helper, &context, "pw");
@@ -916,6 +925,7 @@ mod tests {
             context: Mutex::new(context),
             command_cache: Mutex::default(),
             history: Mutex::new(Vec::new()),
+            repaint_state: super::PromptRepaintState::default(),
             color: false,
         };
 
@@ -949,6 +959,7 @@ mod tests {
             context: Mutex::new(context),
             command_cache: Mutex::default(),
             history: Mutex::new(Vec::new()),
+            repaint_state: super::PromptRepaintState::default(),
             color: false,
         };
 
@@ -970,6 +981,7 @@ mod tests {
             context: Mutex::new(context),
             command_cache: Mutex::default(),
             history: Mutex::new(vec!["cd Orintus.ai/osh".to_owned()]),
+            repaint_state: super::PromptRepaintState::default(),
             color: true,
         };
         let history = rustyline::history::DefaultHistory::new();

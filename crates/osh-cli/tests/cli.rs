@@ -178,7 +178,17 @@ fn repl_emits_semantic_prompt_and_command_markers() {
     assert!(output.contains("\x1b]133;C\x07"), "{output}");
     assert!(output.contains("\x1b]133;D;0\x07"), "{output}");
     assert!(output.contains("\x1b]2;"), "{output}");
-    assert!(!output.contains("\x1b[?2026h"), "{output}");
+}
+
+#[test]
+fn repl_repaints_empty_prompt_after_sigwinch() {
+    let (success, output) = run_in_pty_with_sigwinch(&[], "exit\r");
+
+    assert!(success, "{output}");
+    assert!(
+        output.matches("REPAINT-PROMPT").count() >= 2,
+        "expected the initial prompt and a SIGWINCH repaint: {output:?}"
+    );
 }
 
 #[test]
@@ -1451,6 +1461,26 @@ fn run_in_pty_with_optional_history(
     input: Option<&str>,
     history: Option<&str>,
 ) -> (bool, String) {
+    run_in_pty_inner(arguments, input, history, None, false)
+}
+
+fn run_in_pty_with_sigwinch(arguments: &[&str], input: &str) -> (bool, String) {
+    run_in_pty_inner(
+        arguments,
+        Some(input),
+        None,
+        Some("REPAINT-PROMPT \u{276f} "),
+        true,
+    )
+}
+
+fn run_in_pty_inner(
+    arguments: &[&str],
+    input: Option<&str>,
+    history: Option<&str>,
+    prompt: Option<&str>,
+    send_sigwinch: bool,
+) -> (bool, String) {
     let state_directory = TempDirectory::new("pty-state");
     if let Some(history) = history {
         fs::create_dir_all(state_directory.path().join("osh")).expect("history directory");
@@ -1466,6 +1496,12 @@ fn run_in_pty_with_optional_history(
         })
         .expect("open test PTY");
     let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_osh"));
+    if let Some(prompt) = prompt {
+        let config_path = state_directory.path().join("config.osh");
+        fs::write(&config_path, format!("prompt '{prompt}'\n")).expect("test config");
+        command.arg("--config");
+        command.arg(config_path);
+    }
     command.args(arguments);
     command.cwd(std::env::current_dir().expect("current directory"));
     command.env("TERM", "xterm-256color");
@@ -1484,6 +1520,15 @@ fn run_in_pty_with_optional_history(
     });
     if let Some(input) = input {
         std::thread::sleep(Duration::from_millis(300));
+        if send_sigwinch {
+            let pid = child.process_id().expect("PTY child pid");
+            nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid.cast_signed()),
+                nix::sys::signal::Signal::SIGWINCH,
+            )
+            .expect("send SIGWINCH");
+            std::thread::sleep(Duration::from_millis(300));
+        }
         for line in input.as_bytes().split_inclusive(|byte| *byte == b'\r') {
             if let Err(error) = writer.write_all(line) {
                 if error.raw_os_error() == Some(5) {

@@ -25,9 +25,7 @@ use osh_shell::{
 };
 use rustyline::{
     Cmd, ConditionalEventHandler, Config, Editor, Event, EventContext, EventHandler, KeyCode,
-    KeyEvent, Modifiers, RepeatCount,
-    config::{CompletionType, Configurer},
-    error::ReadlineError,
+    KeyEvent, Modifiers, RepeatCount, config::CompletionType, error::ReadlineError,
     history::FileHistory,
 };
 
@@ -89,9 +87,12 @@ pub async fn run(
     if let Some(parent) = history_path.parent() {
         std::fs::create_dir_all(parent).map_err(CliError::Output)?;
     }
-    let mut config_builder = Config::builder().completion_type(CompletionType::List);
-    config_builder.enable_synchronized_output(false);
-    let config = config_builder.build();
+    let repaint_state = terminal_integration::PromptRepaintState::default();
+    terminal_integration::start_sigwinch_repainter(repaint_state.clone())
+        .map_err(CliError::Output)?;
+    let config = Config::builder()
+        .completion_type(CompletionType::List)
+        .build();
     let mut editor = Editor::<TtyHelper, FileHistory>::with_config(config)
         .map_err(|error| CliError::Repl(error.to_string()))?;
     editor.bind_sequence(
@@ -104,7 +105,12 @@ pub async fn run(
         output_limit_bytes,
         color,
     };
-    editor.set_helper(Some(TtyHelper::from_session(&session, color, &shell)));
+    editor.set_helper(Some(TtyHelper::from_session(
+        &session,
+        color,
+        &shell,
+        repaint_state.clone(),
+    )));
     let _ = editor.load_history(&history_path);
     let history_entries = editor.history().iter().cloned().collect::<Vec<_>>();
     if let Some(helper) = editor.helper_mut() {
@@ -137,6 +143,8 @@ pub async fn run(
             color,
             prompt_template,
         ));
+        repaint_state.set_prompt(styled_prompt.clone());
+        repaint_state.set_empty(false);
         let line = match editor.readline(&(raw_prompt, styled_prompt)) {
             Ok(line) => line,
             Err(ReadlineError::Interrupted) => {
@@ -146,6 +154,7 @@ pub async fn run(
             Err(ReadlineError::Eof) => break,
             Err(error) => return Err(CliError::Repl(error.to_string())),
         };
+        repaint_state.set_empty(false);
         if source.is_empty() && matches!(line.trim(), "exit" | "quit") {
             break;
         }

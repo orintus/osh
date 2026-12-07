@@ -28,8 +28,10 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 shell-words.workspace = true
+signal-hook.workspace = true
 
 [dev-dependencies]
+nix.workspace = true
 rmcp = { workspace = true, features = ["client"] }
 
 [lints]

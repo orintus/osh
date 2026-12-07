@@ -31,11 +31,11 @@ osh-shell = { path = "crates/osh-shell" }
 
 # 核心异步与系统底层库
 tokio = { version = "1", features = ["full"] }
-signal-hook = "0.3"
+signal-hook = "0.4"
 nix = { version = "0.31", features = ["process", "signal", "fs", "term"] }
 os_pipe = "1"
 portable-pty = "0.9"
-rustyline = "19"
+rustyline = { version = "19", features = ["signal-hook"] }
 crossterm = "0.29"
 rmcp = { version = "3.12.1", default-features = false, features = ["macros", "server", "transport-io"] }
 schemars = "1.2"
