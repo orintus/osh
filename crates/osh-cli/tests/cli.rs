@@ -318,6 +318,18 @@ fn repl_renders_ls_in_terminal_columns() {
 }
 
 #[test]
+fn repl_tab_completes_nested_directory_paths() {
+    let directory = TempDirectory::new("repl-path-completion");
+    let target = directory.path().join("Orintus.ai/osh");
+    fs::create_dir_all(&target).expect("create completion path");
+    let root = directory.path().to_str().expect("root path");
+    let (success, output) = run_in_pty(&["--cwd", root], Some("cd Orintus.ai/os\t\rpwd\rexit\r"));
+
+    assert!(success, "{output}");
+    assert!(output.contains("Orintus.ai/osh"), "{output}");
+}
+
+#[test]
 fn piped_ls_remains_ansi_free_and_line_oriented() {
     let directory = TempDirectory::new("piped-ls");
     fs::create_dir(directory.path().join("folder")).expect("create directory");
