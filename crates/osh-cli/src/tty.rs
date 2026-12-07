@@ -198,6 +198,7 @@ fn git_branch(cwd: &Path) -> Option<String> {
 pub struct TtyHelper {
     context: Mutex<CompletionContext>,
     command_cache: Mutex<CommandCache>,
+    history: Mutex<Vec<String>>,
     color: bool,
 }
 
@@ -223,6 +224,7 @@ impl TtyHelper {
         Self {
             context: Mutex::new(CompletionContext::from_session(session, shell)),
             command_cache: Mutex::new(CommandCache::default()),
+            history: Mutex::new(Vec::new()),
             color,
         }
     }
@@ -233,6 +235,20 @@ impl TtyHelper {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) =
             CompletionContext::from_session(session, shell);
+    }
+
+    pub fn replace_history(&self, entries: impl IntoIterator<Item = String>) {
+        *self
+            .history
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = entries.into_iter().collect();
+    }
+
+    pub fn append_history(&self, entry: impl Into<String>) {
+        self.history
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(entry.into());
     }
 
     fn context(&self) -> CompletionContext {
@@ -275,6 +291,19 @@ impl Validator for TtyHelper {}
 
 impl Hinter for TtyHelper {
     type Hint = String;
+
+    fn hint(&self, line: &str, pos: usize, _context: &Context<'_>) -> Option<Self::Hint> {
+        if line.is_empty() || pos < line.len() {
+            return None;
+        }
+        self.history
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .rev()
+            .find(|entry| entry.len() > line.len() && entry.starts_with(line))
+            .map(|entry| entry[line.len()..].to_owned())
+    }
 }
 
 impl Highlighter for TtyHelper {
@@ -300,6 +329,14 @@ impl Highlighter for TtyHelper {
             Cow::Owned(paint(candidate, "\x1b[36m"))
         } else {
             Cow::Borrowed(candidate)
+        }
+    }
+
+    fn highlight_hint<'h>(&self, hint: &'h str) -> Cow<'h, str> {
+        if self.color {
+            Cow::Owned(paint(hint, "\x1b[2m"))
+        } else {
+            Cow::Borrowed(hint)
         }
     }
 }
@@ -682,6 +719,8 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
 
+    use rustyline::{Context, highlight::Highlighter, hint::Hinter};
+
     #[test]
     fn highlights_shell_operators_and_builtins() {
         let highlighted = highlight_shell("cd src && printf '$HOME' | mystery", |command| {
@@ -825,6 +864,7 @@ mod tests {
         let helper = TtyHelper {
             context: Mutex::new(context.clone()),
             command_cache: Mutex::default(),
+            history: Mutex::new(Vec::new()),
             color: false,
         };
         let candidates = complete_commands(&helper, &context, "pw");
@@ -835,6 +875,32 @@ mod tests {
                 .iter()
                 .any(|candidate| candidate.replacement == "greet")
         );
+    }
+
+    #[test]
+    fn hints_the_suffix_of_the_latest_matching_history_entry() {
+        let context = CompletionContext {
+            cwd: PathBuf::from("."),
+            path: String::new(),
+            environment_names: BTreeSet::new(),
+            managed_root: None,
+            execute_allowed: false,
+            aliases: BTreeSet::new(),
+        };
+        let helper = TtyHelper {
+            context: Mutex::new(context),
+            command_cache: Mutex::default(),
+            history: Mutex::new(vec!["cd Orintus.ai/osh".to_owned()]),
+            color: true,
+        };
+        let history = rustyline::history::DefaultHistory::new();
+        let context = Context::new(&history);
+
+        assert_eq!(
+            helper.hint("cd Or", 5, &context).as_deref(),
+            Some("intus.ai/osh")
+        );
+        assert!(helper.highlight_hint("suffix").contains("\x1b[2m"));
     }
 
     #[test]

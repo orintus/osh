@@ -98,6 +98,10 @@ pub async fn run(
     };
     editor.set_helper(Some(TtyHelper::from_session(&session, color, &shell)));
     let _ = editor.load_history(&history_path);
+    let history_entries = editor.history().iter().cloned().collect::<Vec<_>>();
+    if let Some(helper) = editor.helper_mut() {
+        helper.replace_history(history_entries);
+    }
     let mut source = String::new();
     let mut last_exit = 0_u8;
 
@@ -137,6 +141,9 @@ pub async fn run(
             continue;
         }
         let _ = editor.add_history_entry(line.as_str());
+        if let Some(helper) = editor.helper_mut() {
+            helper.append_history(line.clone());
+        }
         match ShellState::parse_directive(source.trim()) {
             Ok(Some(directive)) => {
                 match &directive {

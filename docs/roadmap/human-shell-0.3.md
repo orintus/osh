@@ -104,11 +104,24 @@ Still open:
 
 - History persistence and interactive search.
 - Deterministic command, path, option and environment completion.
-- Inline hints and command-not-found suggestions.
+- Command-not-found suggestions.
 - Multiline editing and portable syntax highlighting.
 - Prompt configuration without requiring a plugin framework.
 - Vi-edit mode or equivalent keyboard-mode configuration.
 - Correct bracket paste, clipboard-friendly editing and terminal resize.
+
+Implemented in the current development slice:
+
+- Persistent history with latest-prefix dim inline hints.
+- Right-arrow acceptance of the suggested history suffix.
+- Deterministic Tab completion for builtins, aliases, executables, paths and
+  environment names.
+- Semantic syntax highlighting and configurable colored prompts.
+
+Still open:
+
+- Command-not-found suggestions.
+- Vi editing mode and advanced multiline completion UX.
 
 ## Workstream 4: Compatibility and Reliability
 

@@ -67,9 +67,9 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
   concurrency, and lifecycle events.
 - Osh-owned process inspection and termination through opaque handles.
 - MCP `2026-07-28` tools over stdio through `osh --mcp`.
-- TTY-only shell syntax highlighting, deterministic completion, a quiet
-  semantic prompt, and structured human result rendering that never alter JSON
-  or captured bytes.
+- TTY-only shell syntax highlighting, deterministic completion, history-based
+  inline hints, a quiet semantic prompt, and structured human result rendering
+  that never alter JSON or captured bytes.
 - Bounded stdout/stderr capture with truncation metadata and full artifacts.
 
 The exact compatibility status is tracked in the
@@ -154,6 +154,10 @@ such as a keg-only Node installation remain user configuration.
 Custom prompt placeholders retain semantic color: `{cwd}` uses the directory
 color and `{branch}` uses the Git-branch color. A non-zero `{exit}` is
 highlighted as an error.
+
+When editing at the end of a line, history entries beginning with the current
+text appear as dim inline suggestions. Press Right to accept the suggested
+suffix or continue typing to ignore it.
 
 Aliases participate in command completion and highlighting. History remains
 under `$XDG_STATE_HOME/osh/history`, fallbacking to

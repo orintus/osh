@@ -330,6 +330,13 @@ fn repl_tab_completes_nested_directory_paths() {
 }
 
 #[test]
+fn repl_shows_history_suffix_as_inline_hint() {
+    let (_, output) = run_in_pty_with_history(&[], Some("cd Or\rexit\r"), "cd Orintus.ai/osh\n");
+
+    assert!(output.contains("intus.ai/osh"), "{output}");
+}
+
+#[test]
 fn piped_ls_remains_ansi_free_and_line_oriented() {
     let directory = TempDirectory::new("piped-ls");
     fs::create_dir(directory.path().join("folder")).expect("create directory");
@@ -1406,7 +1413,27 @@ fn osh_in<const N: usize>(cwd: &Path, arguments: [&str; N]) -> std::process::Out
 }
 
 fn run_in_pty(arguments: &[&str], input: Option<&str>) -> (bool, String) {
+    run_in_pty_with_optional_history(arguments, input, None)
+}
+
+fn run_in_pty_with_history(
+    arguments: &[&str],
+    input: Option<&str>,
+    history: &str,
+) -> (bool, String) {
+    run_in_pty_with_optional_history(arguments, input, Some(history))
+}
+
+fn run_in_pty_with_optional_history(
+    arguments: &[&str],
+    input: Option<&str>,
+    history: Option<&str>,
+) -> (bool, String) {
     let state_directory = TempDirectory::new("pty-state");
+    if let Some(history) = history {
+        fs::create_dir_all(state_directory.path().join("osh")).expect("history directory");
+        fs::write(state_directory.path().join("osh/history"), history).expect("history file");
+    }
     let system = native_pty_system();
     let pair = system
         .openpty(PtySize {
