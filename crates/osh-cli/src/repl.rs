@@ -124,13 +124,14 @@ pub async fn run(
         let prompt_template = shell
             .prompt_template()
             .or_else(|| session.environment().get("OSH_PROMPT").map(String::as_str));
-        let prompt = terminal_integration::prompt(render_prompt(
+        let raw_prompt = render_prompt(session.cwd(), last_exit, false, prompt_template);
+        let styled_prompt = terminal_integration::prompt(render_prompt(
             session.cwd(),
             last_exit,
             color,
             prompt_template,
         ));
-        let line = match editor.readline(&prompt) {
+        let line = match editor.readline(&(raw_prompt, styled_prompt)) {
             Ok(line) => line,
             Err(ReadlineError::Interrupted) => {
                 source.clear();
