@@ -85,7 +85,9 @@ recursive source and prompt overrides.
 Implemented in the current development slice:
 
 - Interactive `~/.oshrc` loading with non-fatal per-line errors.
-- `export`, PATH updates, recursive `source`, aliases and abbreviations.
+- Built-in macOS/Linux PATH defaults that preserve and deduplicate inherited
+  entries; `.oshrc` remains the user override layer.
+- `export`, recursive `source`, aliases and abbreviations.
 - Alias-aware highlighting and completion.
 - Prompt templates with `{cwd}`, `{branch}`, `{exit}`, `{user}` and `{host}`.
 - Existing persistent history and cross-terminal Rustyline editing remain the

@@ -1,9 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex},
 };
 
 use osh_engine::{
@@ -327,15 +324,21 @@ const fn lifecycle_name(state: osh_engine::SessionLifecycle) -> &'static str {
 }
 
 struct ConnectionEvents {
+    state: Mutex<ConnectionEventState>,
+}
+
+struct ConnectionEventState {
     sender: tokio::sync::mpsc::Sender<ServeResponse>,
-    sequence: AtomicU64,
+    sequence: u64,
 }
 
 impl ConnectionEvents {
     fn new(sender: tokio::sync::mpsc::Sender<ServeResponse>) -> Self {
         Self {
-            sender,
-            sequence: AtomicU64::new(1),
+            state: Mutex::new(ConnectionEventState {
+                sender,
+                sequence: 1,
+            }),
         }
     }
 
@@ -346,9 +349,15 @@ impl ConnectionEvents {
         request_id: Option<RequestId>,
         data: Value,
     ) {
-        let _ = self.sender.try_send(ServeResponse::Event {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let seq = state.sequence;
+        state.sequence = state.sequence.saturating_add(1);
+        let _ = state.sender.try_send(ServeResponse::Event {
             protocol_version: PROTOCOL_VERSION,
-            seq: self.sequence.fetch_add(1, Ordering::SeqCst),
+            seq,
             event,
             session_id,
             request_id,

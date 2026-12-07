@@ -95,6 +95,12 @@ Configuration failures are reported per line and do not prevent the REPL from
 starting. This is an Osh-native configuration language, not a zsh/fish script
 compatibility layer.
 
+Before user configuration is loaded, Osh initializes an effective PATH from the
+inherited process environment plus existing platform defaults. macOS reads
+`/etc/paths` and `/etc/paths.d`; both platforms add standard local, Homebrew and
+Rust tool directories when present. Osh does not execute `/etc/profile.d`,
+`.zprofile` or other shell initialization code.
+
 ## Consequences
 
 - Human and machine execution intentionally have different I/O and timeout

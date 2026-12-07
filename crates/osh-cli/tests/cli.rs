@@ -20,6 +20,28 @@ fn executes_a_simple_command_directly() {
 }
 
 #[test]
+fn implicit_path_adds_user_tool_directories() {
+    let home = TempDirectory::new("path-home");
+    fs::create_dir_all(home.path().join(".local/bin")).expect("local bin");
+    fs::create_dir_all(home.path().join(".cargo/bin")).expect("cargo bin");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_osh"))
+        .env_clear()
+        .env("HOME", home.path())
+        .env("PATH", "/usr/bin:/bin")
+        .args(["--json", "-c", "printenv PATH"])
+        .output()
+        .expect("run with minimal PATH");
+
+    assert!(output.status.success());
+    let result: Value = serde_json::from_slice(&output.stdout).expect("PATH result");
+    let path = result["stdout"]["text"].as_str().expect("PATH text");
+    assert!(path.starts_with("/usr/bin:/bin"));
+    assert!(path.contains(home.path().join(".local/bin").to_str().expect("local bin")));
+    assert!(path.contains(home.path().join(".cargo/bin").to_str().expect("cargo bin")));
+}
+
+#[test]
 fn executes_a_script_with_job_control() {
     let directory = TempDirectory::new("script-job-control");
     let script = directory.path().join("tasks.osh");
@@ -104,8 +126,11 @@ fn reports_detailed_build_and_doctor_information() {
 
 #[test]
 fn doctor_fails_closed_when_required_dependencies_are_missing() {
+    let home = TempDirectory::new("doctor-no-deps");
     let output = Command::new(env!("CARGO_BIN_EXE_osh"))
         .args(["doctor", "--json"])
+        .env_clear()
+        .env("HOME", home.path())
         .env("PATH", "")
         .output()
         .expect("run degraded doctor");
@@ -113,7 +138,13 @@ fn doctor_fails_closed_when_required_dependencies_are_missing() {
     assert_eq!(output.status.code(), Some(1));
     let report: Value = serde_json::from_slice(&output.stdout).expect("doctor failure JSON");
     assert_eq!(report["ok"], false);
-    assert_eq!(report["path"]["ok"], false);
+    assert_eq!(report["path"]["ok"], true);
+    let dependencies = report["dependencies"].as_array().expect("dependencies");
+    let cargo = dependencies
+        .iter()
+        .find(|dependency| dependency["name"] == "cargo")
+        .expect("cargo dependency");
+    assert_eq!(cargo["ok"], false);
     assert_eq!(report["failure"]["code"], "doctor_failed");
     assert!(
         report["failure"]["hint"]

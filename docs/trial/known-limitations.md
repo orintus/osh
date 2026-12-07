@@ -2,7 +2,7 @@
 
 - Windows is not supported.
 - Bash/Zsh/fish startup files and plugin syntax are not loaded.
-- Osh-native `~/.oshrc` supports `export`, PATH, `source`, aliases,
+- Osh-native `~/.oshrc` supports `export`, `source`, aliases,
   abbreviations and prompt templates.
 - Functions, arrays and zsh plugin configuration are not implemented.
 - Human REPL job control supports `&`, `jobs`, `fg`, `bg`, Ctrl-Z, `wait`,

@@ -11,7 +11,9 @@ use osh_protocol::{Capability, SecurityProfile, SessionPolicy};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use serde::Serialize;
 
-use crate::{build_info::BuildInfo, config::ConfigOptions, error::CliError, shell::ShellState};
+use crate::{
+    build_info::BuildInfo, config::ConfigOptions, error::CliError, platform, shell::ShellState,
+};
 
 pub struct DoctorSettings<'a> {
     pub cwd: &'a Path,
@@ -271,12 +273,7 @@ fn check_policy(policy: &SessionPolicy, cwd: &Path) -> PolicyCheck {
 }
 
 fn check_path() -> Check {
-    let Some(path) = env::var_os("PATH") else {
-        return Check {
-            ok: false,
-            message: "PATH is unset".to_owned(),
-        };
-    };
+    let path = platform::effective_path();
     let directories = env::split_paths(&path)
         .filter(|directory| directory.is_dir())
         .count();

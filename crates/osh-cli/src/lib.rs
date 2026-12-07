@@ -5,6 +5,7 @@ pub mod config;
 pub mod doctor;
 pub mod error;
 pub mod output;
+pub mod platform;
 pub mod profile;
 pub mod repl;
 pub mod script;

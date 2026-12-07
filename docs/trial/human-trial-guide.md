@@ -19,10 +19,12 @@ shell startup files.
 Interactive configuration uses `~/.oshrc`:
 
 ```sh
-export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
 alias ll='ls -la'
 prompt '{cwd} ❯ '
 ```
+
+Osh supplies platform PATH defaults automatically; `.oshrc` is for personal
+overrides such as an editor, aliases and prompt.
 
 Use `osh --config PATH` for another file or `osh --no-config` to disable
 startup loading.
