@@ -126,6 +126,7 @@ pub async fn run(
         let prompt_template = shell
             .prompt_template()
             .or_else(|| session.environment().get("OSH_PROMPT").map(String::as_str));
+        terminal_integration::set_directory_title(session.cwd()).map_err(CliError::Output)?;
         let raw_prompt = render_prompt(session.cwd(), last_exit, false, prompt_template);
         let styled_prompt = terminal_integration::prompt(render_prompt(
             session.cwd(),
