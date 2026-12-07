@@ -160,6 +160,11 @@ text appear as dim inline suggestions. Press Tab or Right to accept the
 suggested suffix; when no history hint exists, Tab performs ordinary command
 and path completion.
 
+The Human REPL emits OSC 133 semantic prompt markers. Terminals that support
+the protocol, including Ghostty, can distinguish an idle prompt from a running
+command, preserve working-directory navigation and avoid unnecessary
+close-confirmation prompts.
+
 Aliases participate in command completion and highlighting. History remains
 under `$XDG_STATE_HOME/osh/history`, fallbacking to
 `~/.local/state/osh/history`. These surfaces are terminal-independent and do

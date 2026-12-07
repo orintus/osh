@@ -169,6 +169,17 @@ fn repl_accepts_commands_and_exits() {
 }
 
 #[test]
+fn repl_emits_semantic_prompt_and_command_markers() {
+    let (success, output) = run_in_pty(&[], Some("true\rexit\r"));
+
+    assert!(success, "{output}");
+    assert!(output.contains("\x1b]133;A\x07"), "{output}");
+    assert!(output.contains("\x1b]133;B\x07"), "{output}");
+    assert!(output.contains("\x1b]133;C\x07"), "{output}");
+    assert!(output.contains("\x1b]133;D;0\x07"), "{output}");
+}
+
+#[test]
 fn repl_loads_oshrc_exports_aliases_abbreviations_and_source() {
     let directory = TempDirectory::new("oshrc");
     let sourced = directory.path().join("extra.osh");

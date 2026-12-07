@@ -12,6 +12,7 @@ pub mod script;
 pub mod serve;
 pub mod session;
 pub mod shell;
+pub mod terminal_integration;
 pub mod tty;
 
 pub use app::run;

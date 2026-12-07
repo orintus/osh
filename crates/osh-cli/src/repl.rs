@@ -36,6 +36,7 @@ use crate::{
     profile::is_terminal_command,
     session::create_session,
     shell::{ShellDirective, ShellState},
+    terminal_integration,
     tty::{TtyHelper, color_enabled, prompt as render_prompt},
 };
 
@@ -110,15 +111,25 @@ pub async fn run(
     }
     let mut source = String::new();
     let mut last_exit = 0_u8;
+    let mut command_running = false;
 
     loop {
+        if command_running {
+            terminal_integration::command_finished(last_exit).map_err(CliError::Output)?;
+            command_running = false;
+        }
         if let Some(helper) = editor.helper_mut() {
             helper.update_context(&session, &shell);
         }
         let prompt_template = shell
             .prompt_template()
             .or_else(|| session.environment().get("OSH_PROMPT").map(String::as_str));
-        let prompt = render_prompt(session.cwd(), last_exit, color, prompt_template);
+        let prompt = terminal_integration::prompt(render_prompt(
+            session.cwd(),
+            last_exit,
+            color,
+            prompt_template,
+        ));
         let line = match editor.readline(&prompt) {
             Ok(line) => line,
             Err(ReadlineError::Interrupted) => {
@@ -150,6 +161,14 @@ pub async fn run(
         if let Some(helper) = editor.helper_mut() {
             helper.append_history(line.clone());
         }
+        let parsed_original = parse_posix(&source);
+        if let Err(error) = &parsed_original
+            && is_incomplete(error)
+        {
+            continue;
+        }
+        terminal_integration::command_started().map_err(CliError::Output)?;
+        command_running = true;
         match ShellState::parse_directive(source.trim()) {
             Ok(Some(directive)) => {
                 match &directive {

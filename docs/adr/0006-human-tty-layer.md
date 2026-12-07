@@ -17,6 +17,8 @@ Osh adds a presentation-only Human TTY Layer. It may provide:
 - Deterministic local completion for commands, paths and environment names.
 - History-prefix inline hints rendered as dim suffix text at the cursor end.
 - Tab accepts an active hint before attempting ordinary completion.
+- OSC 133 A/B/C/D markers identify prompt, input, command start and command
+  completion without depending on a specific terminal emulator.
 - A human rendering of `ExecutionResult` with grouped status, output, data,
   artifact and failure sections.
 
