@@ -55,10 +55,10 @@ Still open in this workstream:
 The Human REPL job-control slice passed the complete
 `scripts/acceptance.sh` gate on both targets:
 
-- macOS arm64: ten rounds, fd `9 -> 9`, RSS approximately `5.94-6.53 MiB`,
-  release binary 3.37 MiB.
+- macOS arm64: ten rounds, fd `9 -> 9`, RSS approximately `6.08-6.50 MiB`,
+  release binary 3.39 MiB.
 - Linux arm64 Debian 13.7 via Lima `build-dev`: ten rounds, fd `9 -> 9`,
-  RSS approximately `5.64-6.11 MiB`, release binary 3.88 MiB.
+  RSS approximately `5.69-6.16 MiB`, release binary 3.88 MiB.
 
 The gate included workspace tests, Clippy, release-size checks, six acceptance
 scenarios per round and the 100-command resource stress. The PTY scenario
@@ -68,6 +68,8 @@ platform supervisor reaps it. Script tests cover background jobs, `jobs`,
 `wait`, STOP/CONT, comments and task-file execution. Interactive config tests
 cover default/explicit startup paths, PATH updates, aliases, abbreviations,
 recursive source and prompt overrides.
+Platform-default tests cover minimal inherited PATH, user-local tool
+directories and duplicate prevention.
 
 ## Workstream 2: Daily Shell Language
 
