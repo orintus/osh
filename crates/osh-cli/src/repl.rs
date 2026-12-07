@@ -110,7 +110,7 @@ pub async fn run(
     }
     println!();
     std::io::stdout().flush().map_err(CliError::Output)?;
-    std::thread::sleep(Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(200));
     let mut source = String::new();
     let mut last_exit = 0_u8;
     let mut command_running = false;
@@ -161,9 +161,11 @@ pub async fn run(
             source.clear();
             continue;
         }
-        let _ = editor.add_history_entry(line.as_str());
-        if let Some(helper) = editor.helper_mut() {
-            helper.append_history(line.clone());
+        if editor.add_history_entry(line.as_str()).unwrap_or(false) {
+            let _ = editor.append_history(&history_path);
+            if let Some(helper) = editor.helper_mut() {
+                helper.append_history(line.clone());
+            }
         }
         let parsed_original = parse_posix(&source);
         if let Err(error) = &parsed_original
