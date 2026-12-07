@@ -178,6 +178,7 @@ fn repl_emits_semantic_prompt_and_command_markers() {
     assert!(output.contains("\x1b]133;C\x07"), "{output}");
     assert!(output.contains("\x1b]133;D;0\x07"), "{output}");
     assert!(output.contains("\x1b]2;"), "{output}");
+    assert!(!output.contains("\x1b[?2026h"), "{output}");
 }
 
 #[test]

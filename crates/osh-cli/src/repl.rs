@@ -25,7 +25,9 @@ use osh_shell::{
 };
 use rustyline::{
     Cmd, ConditionalEventHandler, Config, Editor, Event, EventContext, EventHandler, KeyCode,
-    KeyEvent, Modifiers, RepeatCount, config::CompletionType, error::ReadlineError,
+    KeyEvent, Modifiers, RepeatCount,
+    config::{CompletionType, Configurer},
+    error::ReadlineError,
     history::FileHistory,
 };
 
@@ -87,9 +89,9 @@ pub async fn run(
     if let Some(parent) = history_path.parent() {
         std::fs::create_dir_all(parent).map_err(CliError::Output)?;
     }
-    let config = Config::builder()
-        .completion_type(CompletionType::List)
-        .build();
+    let mut config_builder = Config::builder().completion_type(CompletionType::List);
+    config_builder.enable_synchronized_output(false);
+    let config = config_builder.build();
     let mut editor = Editor::<TtyHelper, FileHistory>::with_config(config)
         .map_err(|error| CliError::Repl(error.to_string()))?;
     editor.bind_sequence(
