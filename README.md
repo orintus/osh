@@ -151,6 +151,10 @@ existing platform directories such as Homebrew, `/usr/local/bin`,
 `~/.local/bin` and `~/.cargo/bin` without duplicates. Version-specific paths
 such as a keg-only Node installation remain user configuration.
 
+Custom prompt placeholders retain semantic color: `{cwd}` uses the directory
+color and `{branch}` uses the Git-branch color. A non-zero `{exit}` is
+highlighted as an error.
+
 Aliases participate in command completion and highlighting. History remains
 under `$XDG_STATE_HOME/osh/history`, fallbacking to
 `~/.local/state/osh/history`. These surfaces are terminal-independent and do

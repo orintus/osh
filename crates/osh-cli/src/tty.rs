@@ -52,7 +52,14 @@ pub fn prompt(cwd: &Path, last_exit: u8, color: bool, template: Option<&str>) ->
     let home = env::var_os("HOME").map(PathBuf::from);
     let branch = git_branch(cwd);
     if let Some(template) = template.filter(|template| !template.is_empty()) {
-        return render_custom_prompt(template, cwd, home.as_deref(), branch.as_deref(), last_exit);
+        return render_custom_prompt(
+            template,
+            cwd,
+            home.as_deref(),
+            branch.as_deref(),
+            last_exit,
+            color,
+        );
     }
     prompt_with_context(cwd, home.as_deref(), branch.as_deref(), last_exit, color)
 }
@@ -63,11 +70,25 @@ fn render_custom_prompt(
     home: Option<&Path>,
     branch: Option<&str>,
     last_exit: u8,
+    color: bool,
 ) -> String {
+    let cwd = display_path(cwd, home);
+    let cwd = paint_if(color, &cwd, "\x1b[36m");
+    let branch = match branch {
+        Some(branch) if color => paint(branch, "\x1b[35m"),
+        Some(branch) => branch.to_owned(),
+        None => String::new(),
+    };
+    let exit = last_exit.to_string();
+    let exit = if color && last_exit != 0 {
+        paint(&exit, "\x1b[1;31m")
+    } else {
+        exit
+    };
     template
-        .replace("{cwd}", &display_path(cwd, home))
-        .replace("{branch}", branch.unwrap_or(""))
-        .replace("{exit}", &last_exit.to_string())
+        .replace("{cwd}", &cwd)
+        .replace("{branch}", &branch)
+        .replace("{exit}", &exit)
         .replace("{user}", &env::var("USER").unwrap_or_default())
         .replace(
             "{host}",
@@ -721,12 +742,29 @@ mod tests {
             Some(Path::new("/Users/alice")),
             Some("main"),
             7,
+            false,
         );
 
         assert!(prompt.contains("~/code"));
         assert!(prompt.contains("main"));
         assert!(prompt.contains("[7]"));
         assert!(prompt.ends_with("❯ "));
+    }
+
+    #[test]
+    fn custom_prompt_preserves_semantic_color() {
+        let prompt = render_custom_prompt(
+            "{cwd} {branch} [{exit}] ❯ ",
+            Path::new("/Users/alice/code"),
+            Some(Path::new("/Users/alice")),
+            Some("main"),
+            7,
+            true,
+        );
+
+        assert!(prompt.contains("\x1b[36m~/code\x1b[0m"));
+        assert!(prompt.contains("\x1b[35mmain\x1b[0m"));
+        assert!(prompt.contains("\x1b[1;31m7\x1b[0m"));
     }
 
     #[test]
