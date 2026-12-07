@@ -29,7 +29,6 @@ use rustyline::{
 };
 
 use crate::{
-    build_info::BuildInfo,
     config::ConfigOptions,
     error::CliError,
     output::write_result,
@@ -58,7 +57,6 @@ pub async fn run(
     let mut session = create_session("repl", cwd, policy)?;
     session.set_max_loop_iterations(max_loop_iterations);
     let terminal_control = TerminalControl::initialize().ok();
-    print_startup(session.cwd(), session.policy());
     let registry = Arc::new(ProcessRegistry::default());
     let engine = Engine::new(Arc::new(NativeProcessRunner::with_registry(
         registry.clone(),
@@ -757,25 +755,6 @@ fn parse_job_id(specifier: &str) -> Option<JobId> {
             None
         }
     }
-}
-
-fn print_startup(cwd: &Path, policy: &SessionPolicy) {
-    let profile = match policy.profile() {
-        osh_protocol::SecurityProfile::Local => "local",
-        osh_protocol::SecurityProfile::Managed => "managed",
-    };
-    let workspace = policy
-        .workspace_root()
-        .map_or_else(|| "<none>".to_owned(), |path| path.display().to_string());
-    println!("Osh {} (early alpha)", BuildInfo::current().version);
-    println!("profile: {profile}");
-    println!("cwd: {}", cwd.display());
-    println!("workspace: {workspace}");
-    println!(
-        "known limitations: incomplete Bash compatibility; managed execution is not an OS sandbox; Windows is unsupported"
-    );
-    println!("diagnostics: run `osh doctor`; see docs/trial/known-limitations.md");
-    println!();
 }
 
 fn history_path() -> Result<PathBuf, CliError> {

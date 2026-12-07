@@ -125,8 +125,8 @@ Start the REPL:
 target/debug/osh
 ```
 
-The REPL prints the Alpha version, active security profile, working directory,
-and known limitations before the first prompt.
+The REPL starts directly at the prompt without a banner. Use `osh --version`
+and `osh doctor` for build, policy, PATH and environment diagnostics.
 
 ## Interactive configuration
 

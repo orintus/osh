@@ -22,7 +22,8 @@
 - 提供可重复的本地安装方式，不要求试用者理解 Cargo workspace。
 - `osh --version` 返回版本、target、profile 和 commit。
 - `osh doctor` 检查 config、policy、PATH、PTY、临时目录和关键依赖。
-- 首次启动明确显示 Alpha 状态、当前 security profile 和已知限制。
+- 首次启动直接进入提示符；“Alpha 状态、security profile 和限制”通过
+  `osh --version`、`osh doctor` 和已知限制文档查询。
 - 所有致命错误包含稳定 error code 和不泄露秘密的修复 hint。
 
 ### 交互式 Shell
@@ -136,7 +137,7 @@ Alpha.1 已完成真人试用。`0.2.0-alpha.2` 必须定义自己的退出条�
 - Linux 资源检查通过：文件描述符每轮保持 `9 → 9`，短驻会话 RSS 约稳定在
   5.5 MiB，无子进程残留。验证过程中发现并修复了 Linux PTY 结束后因父进程
   持有 slave fd 而挂起的问题；REPL 与 `--tty` 测试已恢复为常驻测试。
-- `osh` REPL 启动时显示 Alpha 状态、security profile、cwd 和已知限制。
+- `osh` REPL 启动时不再输出状态横幅，直接进入提示符。
 - `doctor` 检查 config、policy、PATH、临时目录写入、PTY，以及 `cargo`、
   `git`、`less` 依赖；必需检查失败时返回退出码 1 和稳定 `doctor_failed`
   错误。

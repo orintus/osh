@@ -221,7 +221,8 @@ Implemented:
 - Timeout handling with cleanup of every process group in the pipeline.
 - Bounded stdout/stderr capture with head/tail truncation statistics.
 - `osh -c '<SOURCE>'` human output, `--json`, and exit-code propagation.
-- REPL startup status with Alpha version, policy profile, cwd, and limits.
+- Banner-free REPL startup; diagnostics remain available through
+  `osh --version` and `osh doctor`.
 - Cross-platform REPL and PTY tests, including Ctrl-C cancellation and process
   group cleanup.
 - Architecture tests preventing reverse crate dependencies and production

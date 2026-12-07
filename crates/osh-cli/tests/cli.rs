@@ -160,11 +160,11 @@ fn repl_accepts_commands_and_exits() {
 
     assert!(success, "{output}");
     assert!(
-        output.contains(&format!("Osh {} (early alpha)", env!("CARGO_PKG_VERSION"))),
+        !output.contains("Osh 0.3.0-alpha.1 (early alpha)"),
         "{output}"
     );
-    assert!(output.contains("profile: local"), "{output}");
-    assert!(output.contains("known limitations:"), "{output}");
+    assert!(!output.contains("profile: local"), "{output}");
+    assert!(!output.contains("known limitations:"), "{output}");
     assert!(output.contains("repl-ok"), "{output}");
 }
 
