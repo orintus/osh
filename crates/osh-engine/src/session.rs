@@ -156,23 +156,32 @@ impl Session {
         if transaction.contains_key(&path) {
             return Ok(());
         }
-        let metadata = fs::metadata(&path).map_err(|error| {
-            SessionError::TransactionIo(format!("failed to inspect `{}`: {error}", path.display()))
-        })?;
-        let bytes = fs::read(&path).map_err(|error| {
-            SessionError::TransactionIo(format!("failed to snapshot `{}`: {error}", path.display()))
-        })?;
-        transaction.insert(
-            path,
-            FileSnapshot {
-                bytes,
-                #[cfg(unix)]
-                mode: {
-                    use std::os::unix::fs::PermissionsExt;
-                    metadata.permissions().mode()
-                },
-            },
-        );
+        let snapshot = match fs::metadata(&path) {
+            Ok(metadata) => {
+                let bytes = fs::read(&path).map_err(|error| {
+                    SessionError::TransactionIo(format!(
+                        "failed to snapshot `{}`: {error}",
+                        path.display()
+                    ))
+                })?;
+                FileSnapshot::Existing {
+                    bytes,
+                    #[cfg(unix)]
+                    mode: {
+                        use std::os::unix::fs::PermissionsExt;
+                        metadata.permissions().mode()
+                    },
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => FileSnapshot::Missing,
+            Err(error) => {
+                return Err(SessionError::TransactionIo(format!(
+                    "failed to inspect `{}`: {error}",
+                    path.display()
+                )));
+            }
+        };
+        transaction.insert(path, snapshot);
         Ok(())
     }
 
@@ -372,13 +381,28 @@ pub enum SessionError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct FileSnapshot {
-    bytes: Vec<u8>,
-    #[cfg(unix)]
-    mode: u32,
+enum FileSnapshot {
+    Existing {
+        bytes: Vec<u8>,
+        #[cfg(unix)]
+        mode: u32,
+    },
+    Missing,
 }
 
 fn restore_snapshot(path: &Path, snapshot: &FileSnapshot) -> Result<(), SessionError> {
+    let FileSnapshot::Existing {
+        bytes,
+        #[cfg(unix)]
+        mode,
+    } = snapshot
+    else {
+        if path.exists() {
+            fs::remove_file(path)
+                .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
+        }
+        return Ok(());
+    };
     let parent = path.parent().ok_or_else(|| {
         SessionError::TransactionIo(format!("`{}` has no parent", path.display()))
     })?;
@@ -398,12 +422,12 @@ fn restore_snapshot(path: &Path, snapshot: &FileSnapshot) -> Result<(), SessionE
             .create_new(true)
             .open(&temporary)
             .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
-        file.write_all(&snapshot.bytes)
+        file.write_all(bytes)
             .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(fs::Permissions::from_mode(snapshot.mode))
+            file.set_permissions(fs::Permissions::from_mode(*mode))
                 .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
         }
         file.sync_all()

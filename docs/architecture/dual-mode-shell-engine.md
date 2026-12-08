@@ -280,10 +280,13 @@ session，再提交执行请求：
 - `code.search`：regex、glob、`.gitignore`、上下文行和结果上限。
 - `fs.patch`：唯一精确替换、可选 SHA-256 前置校验、权限保留和同目录原子
   替换。
+- `fs.write`：创建新文件或完整替换文件，支持 create-only 与可选 SHA-256
+  前置校验，并沿用 UTF-8、大小限制、权限保留和原子替换规则。
 
 只读原语可以作为混合管道首阶段，通过 `bytes` 通道连接后续外部命令。
-`fs.patch` 和 session builtin 仍只能单独执行。`fs.patch` 使用原子写入，并
-在活动事务内自动登记旧文件快照。
+`fs.patch`、`fs.write` 和 session builtin 仍只能单独执行。两者使用原子
+写入，并在活动事务内自动登记旧值；回滚会恢复旧文件或删除事务中新创建的
+文件。
 
 ## 9. 安全边界
 

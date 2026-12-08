@@ -57,7 +57,7 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
   `if`, `for`, and `while` control flow.
 - Quoting, empty arguments, environment expansion, command substitution, and
   basic globbing.
-- Structured `fs.read`, `code.search`, `fs.patch`, output artifact reads, and
+- Structured `fs.read`, `code.search`, `fs.patch`, `fs.write`, output artifact reads, and
   explicit transaction rollback.
 - Managed workspace boundaries and read/write/execute capabilities.
 - Terminal-native execution for external commands and external-only pipelines
@@ -224,6 +224,7 @@ Typed operations currently include:
 - `fs_read`
 - `code_search`
 - `fs_patch`
+- `fs_write`
 - `output_read`
 - `output_tail`
 - `cd`, `pwd`, `export`, `unset`
@@ -251,7 +252,8 @@ operating-system permissions. Do not use Osh as root or for irreversible
 system administration.
 
 Native file writes use same-directory atomic replacement. Transactions
-automatically cover transaction-aware native writes such as `fs.patch`;
+automatically cover transaction-aware native writes such as `fs.patch` and
+creation/replacement through `fs.write`;
 arbitrary side effects from external programs are not automatically rollbackable.
 
 ## Current limitations

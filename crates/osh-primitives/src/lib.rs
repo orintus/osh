@@ -2,6 +2,7 @@ mod fs;
 mod output;
 mod patch;
 mod search;
+mod write;
 
 use osh_protocol::{
     BoxFuture, PrimitiveContext, PrimitiveError, PrimitiveInvocation, PrimitiveOutput,
@@ -24,6 +25,7 @@ impl PrimitiveRunner for NativePrimitiveRunner {
                 PrimitiveInvocation::FsRead { .. } => fs::execute(&context, &invocation),
                 PrimitiveInvocation::CodeSearch { .. } => search::execute(&context, &invocation),
                 PrimitiveInvocation::FsPatch { .. } => patch::execute(&context, &invocation),
+                PrimitiveInvocation::FsWrite { .. } => write::execute(&context, &invocation),
                 PrimitiveInvocation::OutputRead { .. } | PrimitiveInvocation::OutputTail { .. } => {
                     output::execute(&context, &invocation)
                 }

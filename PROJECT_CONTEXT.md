@@ -84,6 +84,7 @@ the Execution IR:
 - Core primitives:
   - `fs.read`: line-numbered, token-budgeted file reading with smart truncation.
   - `fs.patch`: exact context patching with actionable mismatch diagnostics.
+  - `fs.write`: guarded new-file creation and atomic full-file replacement.
   - `code.search`: `.gitignore`-aware structured codebase search.
   - `output.read` / `output.tail`: bounded reads from full output artifacts.
   - `tx.begin` / `tx.commit` / `tx.rollback`: scoped native-write snapshots and
@@ -179,6 +180,8 @@ Implemented:
 - `code.search` with regex, `.gitignore`, glob filtering and bounded context.
 - `fs.patch` with unique exact edits, optional SHA-256 validation, permission
   preservation and same-directory atomic replacement.
+- `fs.write` with create-only and optional SHA-256 guards, UTF-8/binary checks,
+  permission preservation and same-directory atomic replacement.
 - Persistent `cd`, `pwd`, `export`, and `unset` builtins shared by POSIX text and
   structured requests.
 - Session-level `local`/`managed` policies with workspace paths and explicit
@@ -194,7 +197,8 @@ Implemented:
 - `osh doctor` with config, policy, PATH, temporary-directory, PTY, and
   dependency checks; detailed build information and local installation.
 - Explicit `tx.begin`/`tx.commit`/`tx.rollback`, with automatic snapshots for
-  native `fs.patch` writes.
+  native `fs.patch` and `fs.write` writes, including removal of files created
+  inside a rolled-back transaction.
 - Full oversized stdout/stderr artifacts with `output.read` and `output.tail`.
 - Basic `if`, `for`, and `while`, including loop iteration limits.
 - Structured builtin results include a machine-readable `data` field.

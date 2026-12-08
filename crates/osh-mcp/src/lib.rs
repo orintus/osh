@@ -124,6 +124,15 @@ struct FsPatchInput {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct FsWriteInput {
+    path: PathBuf,
+    content: String,
+    expected_sha256: Option<String>,
+    #[serde(default)]
+    create_only: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct OutputReadInput {
     artifact_id: String,
     #[serde(default)]
@@ -237,6 +246,22 @@ impl OshMcpServer {
                         new_text: edit.new_text,
                     })
                     .collect(),
+            },
+        ))
+        .await
+    }
+
+    #[tool(
+        name = "osh_fs_write",
+        description = "Create or atomically replace a UTF-8 file, with optional hash and create-only guards"
+    )]
+    async fn fs_write(&self, Parameters(input): Parameters<FsWriteInput>) -> ToolResponse {
+        self.run_operation(StructuredOperation::Primitive(
+            PrimitiveInvocation::FsWrite {
+                path: input.path,
+                content: input.content,
+                expected_sha256: input.expected_sha256,
+                create_only: input.create_only,
             },
         ))
         .await

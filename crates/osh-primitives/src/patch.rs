@@ -133,7 +133,7 @@ pub fn execute(
     let patched_hash = sha256(patched.as_bytes());
     let changed = patched != original;
     if changed {
-        atomic_write(&path, patched.as_bytes(), &metadata)?;
+        atomic_replace(&path, patched.as_bytes(), Some(metadata.permissions()))?;
     }
     let summary = if changed {
         format!(
@@ -164,10 +164,10 @@ pub fn execute(
     })
 }
 
-fn atomic_write(
+pub(crate) fn atomic_replace(
     path: &Path,
     contents: &[u8],
-    metadata: &fs::Metadata,
+    permissions: Option<fs::Permissions>,
 ) -> Result<(), PrimitiveError> {
     let parent = path.parent().ok_or_else(|| {
         PrimitiveError::new(
@@ -205,13 +205,14 @@ fn atomic_write(
                 format!("failed to write temporary file: {error}"),
             )
         })?;
-        file.set_permissions(metadata.permissions())
-            .map_err(|error| {
+        if let Some(permissions) = permissions {
+            file.set_permissions(permissions).map_err(|error| {
                 PrimitiveError::new(
                     "file_write_error",
                     format!("failed to preserve file permissions: {error}"),
                 )
             })?;
+        }
         file.sync_all().map_err(|error| {
             PrimitiveError::new(
                 "file_write_error",

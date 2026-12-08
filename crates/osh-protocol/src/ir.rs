@@ -200,6 +200,14 @@ pub enum PrimitiveInvocation {
         expected_sha256: Option<String>,
         edits: Vec<PatchEdit>,
     },
+    FsWrite {
+        path: PathBuf,
+        content: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_sha256: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        create_only: bool,
+    },
     OutputRead {
         artifact_id: String,
         #[serde(default)]

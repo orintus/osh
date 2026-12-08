@@ -15,7 +15,8 @@
 - Generic fd duplication beyond `2>&1` is not implemented.
 - Heredocs are literal; parameter expansion and `<<-` are not implemented yet.
 - The managed `ExecuteCommand` capability is not an OS sandbox.
-- Transactions automatically cover native `fs.patch`; arbitrary external
+- Transactions automatically cover native `fs.patch` and `fs.write`; files
+  created inside a rolled-back transaction are removed. Arbitrary external
   command side effects are not rolled back.
 - MCP is stdio-only and excludes resources, prompts, sampling and Streamable HTTP.
 - Desktop UI and automatic updates are outside this Alpha.

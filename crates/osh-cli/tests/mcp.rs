@@ -41,6 +41,7 @@ done
         "osh_fs_read",
         "osh_code_search",
         "osh_fs_patch",
+        "osh_fs_write",
         "osh_output_read",
         "osh_output_tail",
         "osh_execute",
@@ -73,6 +74,22 @@ done
     assert_tool_ok(
         call_tool(
             &peer,
+            "osh_fs_write",
+            json!({
+                "path": "created.txt",
+                "content": "created\n",
+                "create_only": true
+            }),
+        )
+        .await,
+    );
+    assert_eq!(
+        fs::read_to_string(directory.path().join("created.txt")).expect("created file"),
+        "created\n"
+    );
+    assert_tool_ok(
+        call_tool(
+            &peer,
             "osh_fs_patch",
             json!({
                 "path": "sample.txt",
@@ -101,11 +118,24 @@ done
         )
         .await,
     );
+    assert_tool_ok(
+        call_tool(
+            &peer,
+            "osh_fs_write",
+            json!({
+                "path": "transaction-new.txt",
+                "content": "temporary\n",
+                "create_only": true
+            }),
+        )
+        .await,
+    );
     assert_tool_ok(call_tool(&peer, "osh_tx_rollback", json!({})).await);
     assert_eq!(
         fs::read_to_string(directory.path().join("sample.txt")).expect("rolled file"),
         "after\n"
     );
+    assert!(!directory.path().join("transaction-new.txt").exists());
     assert_tool_ok(call_tool(&peer, "osh_tx_begin", json!({})).await);
     assert_tool_ok(
         call_tool(
