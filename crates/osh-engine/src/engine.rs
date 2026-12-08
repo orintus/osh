@@ -374,7 +374,8 @@ impl Engine {
         };
         let cwd = execution_cwd(session, request)?;
         if let PrimitiveInvocation::FsPatch { path, .. }
-        | PrimitiveInvocation::FsWrite { path, .. } = invocation
+        | PrimitiveInvocation::FsWrite { path, .. }
+        | PrimitiveInvocation::FsDelete { path } = invocation
         {
             session
                 .snapshot_before_write(&resolve_under(&cwd, path))
@@ -652,15 +653,16 @@ fn validate_program_access(
                 .map_err(policy_failure)?,
             StageCommand::Builtin(_) => {}
             StageCommand::Primitive(invocation) => {
-                let capability =
-                    match invocation {
-                        PrimitiveInvocation::FsRead { .. }
-                        | PrimitiveInvocation::CodeSearch { .. } => Capability::ReadWorkspace,
-                        PrimitiveInvocation::OutputRead { .. }
-                        | PrimitiveInvocation::OutputTail { .. } => Capability::ReadWorkspace,
-                        PrimitiveInvocation::FsPatch { .. }
-                        | PrimitiveInvocation::FsWrite { .. } => Capability::WriteWorkspace,
-                    };
+                let capability = match invocation {
+                    PrimitiveInvocation::FsRead { .. } | PrimitiveInvocation::CodeSearch { .. } => {
+                        Capability::ReadWorkspace
+                    }
+                    PrimitiveInvocation::OutputRead { .. }
+                    | PrimitiveInvocation::OutputTail { .. } => Capability::ReadWorkspace,
+                    PrimitiveInvocation::FsPatch { .. }
+                    | PrimitiveInvocation::FsWrite { .. }
+                    | PrimitiveInvocation::FsDelete { .. } => Capability::WriteWorkspace,
+                };
                 session.require(capability).map_err(policy_failure)?;
             }
         }

@@ -133,6 +133,11 @@ struct FsWriteInput {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct FsDeleteInput {
+    path: PathBuf,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct OutputReadInput {
     artifact_id: String,
     #[serde(default)]
@@ -263,6 +268,17 @@ impl OshMcpServer {
                 expected_sha256: input.expected_sha256,
                 create_only: input.create_only,
             },
+        ))
+        .await
+    }
+
+    #[tool(
+        name = "osh_fs_delete",
+        description = "Delete one regular file; directories require explicit future support"
+    )]
+    async fn fs_delete(&self, Parameters(input): Parameters<FsDeleteInput>) -> ToolResponse {
+        self.run_operation(StructuredOperation::Primitive(
+            PrimitiveInvocation::FsDelete { path: input.path },
         ))
         .await
     }

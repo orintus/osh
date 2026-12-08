@@ -208,6 +208,9 @@ pub enum PrimitiveInvocation {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         create_only: bool,
     },
+    FsDelete {
+        path: PathBuf,
+    },
     OutputRead {
         artifact_id: String,
         #[serde(default)]

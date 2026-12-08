@@ -42,6 +42,7 @@ done
         "osh_code_search",
         "osh_fs_patch",
         "osh_fs_write",
+        "osh_fs_delete",
         "osh_output_read",
         "osh_output_tail",
         "osh_execute",
@@ -87,6 +88,8 @@ done
         fs::read_to_string(directory.path().join("created.txt")).expect("created file"),
         "created\n"
     );
+    assert_tool_ok(call_tool(&peer, "osh_fs_delete", json!({"path": "created.txt"})).await);
+    assert!(!directory.path().join("created.txt").exists());
     assert_tool_ok(
         call_tool(
             &peer,
@@ -130,12 +133,18 @@ done
         )
         .await,
     );
+    fs::write(directory.path().join("restored.txt"), "restore me\n").expect("restore file");
+    assert_tool_ok(call_tool(&peer, "osh_fs_delete", json!({"path": "restored.txt"})).await);
     assert_tool_ok(call_tool(&peer, "osh_tx_rollback", json!({})).await);
     assert_eq!(
         fs::read_to_string(directory.path().join("sample.txt")).expect("rolled file"),
         "after\n"
     );
     assert!(!directory.path().join("transaction-new.txt").exists());
+    assert_eq!(
+        fs::read_to_string(directory.path().join("restored.txt")).expect("restored file"),
+        "restore me\n"
+    );
     assert_tool_ok(call_tool(&peer, "osh_tx_begin", json!({})).await);
     assert_tool_ok(
         call_tool(

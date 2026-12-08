@@ -1,3 +1,4 @@
+mod delete;
 mod fs;
 mod output;
 mod patch;
@@ -26,6 +27,7 @@ impl PrimitiveRunner for NativePrimitiveRunner {
                 PrimitiveInvocation::CodeSearch { .. } => search::execute(&context, &invocation),
                 PrimitiveInvocation::FsPatch { .. } => patch::execute(&context, &invocation),
                 PrimitiveInvocation::FsWrite { .. } => write::execute(&context, &invocation),
+                PrimitiveInvocation::FsDelete { .. } => delete::execute(&context, &invocation),
                 PrimitiveInvocation::OutputRead { .. } | PrimitiveInvocation::OutputTail { .. } => {
                     output::execute(&context, &invocation)
                 }
