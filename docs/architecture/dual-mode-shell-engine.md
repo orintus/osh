@@ -286,6 +286,8 @@ session，再提交执行请求：
 - `fs.mkdir`：创建单层目录；父目录必须存在，递归创建尚未开放。
 - `fs.move`：移动普通文件；覆盖目标需显式开启，目录移动尚未开放。
 - `fs.copy`：原子复制普通文件；覆盖目标需显式开启，目录复制尚未开放。
+- `fs.stat` / `fs.list`：只读元数据和目录枚举；列表默认单层、排除隐藏项并限制
+  最大条目数。
 
 只读原语可以作为混合管道首阶段，通过 `bytes` 通道连接后续外部命令。
 `fs.patch`、`fs.write`、`fs.delete`、`fs.mkdir`、`fs.move`、`fs.copy` 和 session builtin 仍只能单独执行。

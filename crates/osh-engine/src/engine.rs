@@ -677,6 +677,9 @@ fn validate_program_access(
                     PrimitiveInvocation::FsRead { .. } | PrimitiveInvocation::CodeSearch { .. } => {
                         Capability::ReadWorkspace
                     }
+                    PrimitiveInvocation::FsStat { .. } | PrimitiveInvocation::FsList { .. } => {
+                        Capability::ReadWorkspace
+                    }
                     PrimitiveInvocation::OutputRead { .. }
                     | PrimitiveInvocation::OutputTail { .. } => Capability::ReadWorkspace,
                     PrimitiveInvocation::FsPatch { .. }

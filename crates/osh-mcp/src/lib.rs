@@ -159,6 +159,21 @@ struct FsCopyInput {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct FsStatInput {
+    path: PathBuf,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct FsListInput {
+    path: Option<PathBuf>,
+    #[serde(default)]
+    recursive: bool,
+    #[serde(default)]
+    include_hidden: bool,
+    max_entries: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct OutputReadInput {
     artifact_id: String,
     #[serde(default)]
@@ -340,6 +355,33 @@ impl OshMcpServer {
                 source: input.source,
                 destination: input.destination,
                 overwrite: input.overwrite,
+            },
+        ))
+        .await
+    }
+
+    #[tool(
+        name = "osh_fs_stat",
+        description = "Inspect one workspace path and return its type, size, readonly status and modification time"
+    )]
+    async fn fs_stat(&self, Parameters(input): Parameters<FsStatInput>) -> ToolResponse {
+        self.run_operation(StructuredOperation::Primitive(
+            PrimitiveInvocation::FsStat { path: input.path },
+        ))
+        .await
+    }
+
+    #[tool(
+        name = "osh_fs_list",
+        description = "List workspace directory entries deterministically with bounded recursive traversal"
+    )]
+    async fn fs_list(&self, Parameters(input): Parameters<FsListInput>) -> ToolResponse {
+        self.run_operation(StructuredOperation::Primitive(
+            PrimitiveInvocation::FsList {
+                path: input.path,
+                recursive: input.recursive,
+                include_hidden: input.include_hidden,
+                max_entries: input.max_entries,
             },
         ))
         .await

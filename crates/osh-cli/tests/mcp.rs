@@ -46,6 +46,8 @@ done
         "osh_fs_mkdir",
         "osh_fs_move",
         "osh_fs_copy",
+        "osh_fs_stat",
+        "osh_fs_list",
         "osh_output_read",
         "osh_output_tail",
         "osh_execute",
@@ -125,6 +127,28 @@ done
         fs::read_to_string(directory.path().join("copy-target.txt")).expect("copied file"),
         "move me\n"
     );
+    let stat = call_tool(&peer, "osh_fs_stat", json!({"path": "copy-target.txt"})).await;
+    assert_ne!(stat.is_error, Some(true), "{stat:#?}");
+    assert_eq!(
+        stat.structured_content.as_ref().expect("stat")["data"]["kind"],
+        "file"
+    );
+    assert_tool_ok(stat);
+    let list = call_tool(
+        &peer,
+        "osh_fs_list",
+        json!({"path": ".", "recursive": false}),
+    )
+    .await;
+    assert_ne!(list.is_error, Some(true), "{list:#?}");
+    assert!(
+        list.structured_content.as_ref().expect("list")["data"]["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .any(|entry| entry["path"] == "copy-target.txt")
+    );
+    assert_tool_ok(list);
     assert_tool_ok(
         call_tool(
             &peer,

@@ -1,11 +1,13 @@
 mod copy;
 mod delete;
 mod fs;
+mod list;
 mod mkdir;
 mod r#move;
 mod output;
 mod patch;
 mod search;
+mod stat;
 mod write;
 
 use osh_protocol::{
@@ -34,6 +36,8 @@ impl PrimitiveRunner for NativePrimitiveRunner {
                 PrimitiveInvocation::FsMkdir { .. } => mkdir::execute(&context, &invocation),
                 PrimitiveInvocation::FsMove { .. } => r#move::execute(&context, &invocation),
                 PrimitiveInvocation::FsCopy { .. } => copy::execute(&context, &invocation),
+                PrimitiveInvocation::FsStat { .. } => stat::execute(&context, &invocation),
+                PrimitiveInvocation::FsList { .. } => list::execute(&context, &invocation),
                 PrimitiveInvocation::OutputRead { .. } | PrimitiveInvocation::OutputTail { .. } => {
                     output::execute(&context, &invocation)
                 }

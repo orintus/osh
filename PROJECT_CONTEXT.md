@@ -89,6 +89,8 @@ the Execution IR:
   - `fs.mkdir`: single-level directory creation with transaction rollback.
   - `fs.move`: guarded regular-file movement with optional replacement.
   - `fs.copy`: atomic regular-file copying with optional replacement.
+  - `fs.stat`: structured file or directory metadata.
+  - `fs.list`: deterministic, bounded directory listing.
   - `code.search`: `.gitignore`-aware structured codebase search.
   - `output.read` / `output.tail`: bounded reads from full output artifacts.
   - `tx.begin` / `tx.commit` / `tx.rollback`: scoped native-write snapshots and

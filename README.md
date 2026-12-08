@@ -57,7 +57,7 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
   `if`, `for`, and `while` control flow.
 - Quoting, empty arguments, environment expansion, command substitution, and
   basic globbing.
-- Structured `fs.read`, `code.search`, `fs.patch`, `fs.write`, `fs.delete`, `fs.mkdir`, `fs.move`, `fs.copy`, output artifact reads, and
+- Structured `fs.read`, `fs.stat`, `fs.list`, `code.search`, `fs.patch`, `fs.write`, `fs.delete`, `fs.mkdir`, `fs.move`, `fs.copy`, output artifact reads, and
   explicit transaction rollback.
 - Managed workspace boundaries and read/write/execute capabilities.
 - Terminal-native execution for external commands and external-only pipelines
@@ -222,6 +222,8 @@ Protocol v1 clients receive `unsupported_protocol_version`; see the
 Typed operations currently include:
 
 - `fs_read`
+- `fs_stat`
+- `fs_list`
 - `code_search`
 - `fs_patch`
 - `fs_write`

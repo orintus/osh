@@ -226,6 +226,19 @@ pub enum PrimitiveInvocation {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         overwrite: bool,
     },
+    FsStat {
+        path: PathBuf,
+    },
+    FsList {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<PathBuf>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        recursive: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_hidden: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_entries: Option<usize>,
+    },
     OutputRead {
         artifact_id: String,
         #[serde(default)]
