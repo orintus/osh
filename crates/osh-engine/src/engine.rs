@@ -375,7 +375,8 @@ impl Engine {
         let cwd = execution_cwd(session, request)?;
         if let PrimitiveInvocation::FsPatch { path, .. }
         | PrimitiveInvocation::FsWrite { path, .. }
-        | PrimitiveInvocation::FsDelete { path } = invocation
+        | PrimitiveInvocation::FsDelete { path }
+        | PrimitiveInvocation::FsMkdir { path } = invocation
         {
             session
                 .snapshot_before_write(&resolve_under(&cwd, path))
@@ -661,7 +662,8 @@ fn validate_program_access(
                     | PrimitiveInvocation::OutputTail { .. } => Capability::ReadWorkspace,
                     PrimitiveInvocation::FsPatch { .. }
                     | PrimitiveInvocation::FsWrite { .. }
-                    | PrimitiveInvocation::FsDelete { .. } => Capability::WriteWorkspace,
+                    | PrimitiveInvocation::FsDelete { .. }
+                    | PrimitiveInvocation::FsMkdir { .. } => Capability::WriteWorkspace,
                 };
                 session.require(capability).map_err(policy_failure)?;
             }

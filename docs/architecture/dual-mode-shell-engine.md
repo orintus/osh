@@ -283,9 +283,10 @@ session，再提交执行请求：
 - `fs.write`：创建新文件或完整替换文件，支持 create-only 与可选 SHA-256
   前置校验，并沿用 UTF-8、大小限制、权限保留和原子替换规则。
 - `fs.delete`：删除普通文件；目录删除不在当前切片内。
+- `fs.mkdir`：创建单层目录；父目录必须存在，递归创建尚未开放。
 
 只读原语可以作为混合管道首阶段，通过 `bytes` 通道连接后续外部命令。
-`fs.patch`、`fs.write`、`fs.delete` 和 session builtin 仍只能单独执行。
+`fs.patch`、`fs.write`、`fs.delete`、`fs.mkdir` 和 session builtin 仍只能单独执行。
 写操作使用原子替换，并在活动事务内自动登记旧值；回滚会恢复旧文件、恢复
 已删除文件，或删除事务中新创建的文件。
 

@@ -157,6 +157,7 @@ impl Session {
             return Ok(());
         }
         let snapshot = match fs::metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => FileSnapshot::ExistingDirectory,
             Ok(metadata) => {
                 let bytes = fs::read(&path).map_err(|error| {
                     SessionError::TransactionIo(format!(
@@ -199,7 +200,18 @@ impl Session {
             .as_ref()
             .ok_or(SessionError::TransactionNotActive)?
             .clone();
-        for (path, snapshot) in &transaction {
+        let mut paths = transaction.keys().collect::<Vec<_>>();
+        paths.sort_by(|left, right| {
+            right
+                .components()
+                .count()
+                .cmp(&left.components().count())
+                .then_with(|| right.cmp(left))
+        });
+        for path in paths {
+            let snapshot = transaction
+                .get(path)
+                .ok_or_else(|| SessionError::TransactionIo("snapshot disappeared".to_owned()))?;
             restore_snapshot(path, snapshot)?;
         }
         self.transaction = None;
@@ -382,6 +394,7 @@ pub enum SessionError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum FileSnapshot {
+    ExistingDirectory,
     Existing {
         bytes: Vec<u8>,
         #[cfg(unix)]
@@ -391,6 +404,9 @@ enum FileSnapshot {
 }
 
 fn restore_snapshot(path: &Path, snapshot: &FileSnapshot) -> Result<(), SessionError> {
+    if matches!(snapshot, FileSnapshot::ExistingDirectory) {
+        return Ok(());
+    }
     let FileSnapshot::Existing {
         bytes,
         #[cfg(unix)]
@@ -398,8 +414,15 @@ fn restore_snapshot(path: &Path, snapshot: &FileSnapshot) -> Result<(), SessionE
     } = snapshot
     else {
         if path.exists() {
-            fs::remove_file(path)
+            let metadata = fs::metadata(path)
                 .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
+            if metadata.is_dir() {
+                fs::remove_dir(path)
+                    .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
+            } else {
+                fs::remove_file(path)
+                    .map_err(|error| SessionError::TransactionIo(error.to_string()))?;
+            }
         }
         return Ok(());
     };

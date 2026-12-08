@@ -211,6 +211,9 @@ pub enum PrimitiveInvocation {
     FsDelete {
         path: PathBuf,
     },
+    FsMkdir {
+        path: PathBuf,
+    },
     OutputRead {
         artifact_id: String,
         #[serde(default)]

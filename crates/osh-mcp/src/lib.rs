@@ -138,6 +138,11 @@ struct FsDeleteInput {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct FsMkdirInput {
+    path: PathBuf,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct OutputReadInput {
     artifact_id: String,
     #[serde(default)]
@@ -279,6 +284,17 @@ impl OshMcpServer {
     async fn fs_delete(&self, Parameters(input): Parameters<FsDeleteInput>) -> ToolResponse {
         self.run_operation(StructuredOperation::Primitive(
             PrimitiveInvocation::FsDelete { path: input.path },
+        ))
+        .await
+    }
+
+    #[tool(
+        name = "osh_fs_mkdir",
+        description = "Create one directory; the parent directory must already exist"
+    )]
+    async fn fs_mkdir(&self, Parameters(input): Parameters<FsMkdirInput>) -> ToolResponse {
+        self.run_operation(StructuredOperation::Primitive(
+            PrimitiveInvocation::FsMkdir { path: input.path },
         ))
         .await
     }
