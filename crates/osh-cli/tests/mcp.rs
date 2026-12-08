@@ -44,6 +44,7 @@ done
         "osh_fs_write",
         "osh_fs_delete",
         "osh_fs_mkdir",
+        "osh_fs_move",
         "osh_output_read",
         "osh_output_tail",
         "osh_execute",
@@ -93,6 +94,20 @@ done
     assert!(!directory.path().join("created.txt").exists());
     assert_tool_ok(call_tool(&peer, "osh_fs_mkdir", json!({"path": "created-dir"})).await);
     assert!(directory.path().join("created-dir").is_dir());
+    fs::write(directory.path().join("move-source.txt"), "move me\n").expect("move source");
+    assert_tool_ok(
+        call_tool(
+            &peer,
+            "osh_fs_move",
+            json!({"source": "move-source.txt", "destination": "move-target.txt"}),
+        )
+        .await,
+    );
+    assert!(!directory.path().join("move-source.txt").exists());
+    assert_eq!(
+        fs::read_to_string(directory.path().join("move-target.txt")).expect("moved file"),
+        "move me\n"
+    );
     assert_tool_ok(
         call_tool(
             &peer,
@@ -151,6 +166,15 @@ done
         )
         .await,
     );
+    fs::write(directory.path().join("move-before.txt"), "before move\n").expect("move snapshot");
+    assert_tool_ok(
+        call_tool(
+            &peer,
+            "osh_fs_move",
+            json!({"source": "move-before.txt", "destination": "move-after.txt"}),
+        )
+        .await,
+    );
     assert_tool_ok(call_tool(&peer, "osh_tx_rollback", json!({})).await);
     assert_eq!(
         fs::read_to_string(directory.path().join("sample.txt")).expect("rolled file"),
@@ -158,6 +182,11 @@ done
     );
     assert!(!directory.path().join("transaction-new.txt").exists());
     assert!(!directory.path().join("transaction-dir").exists());
+    assert_eq!(
+        fs::read_to_string(directory.path().join("move-before.txt")).expect("restored move source"),
+        "before move\n"
+    );
+    assert!(!directory.path().join("move-after.txt").exists());
     assert_eq!(
         fs::read_to_string(directory.path().join("restored.txt")).expect("restored file"),
         "restore me\n"

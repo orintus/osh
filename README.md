@@ -57,7 +57,7 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
   `if`, `for`, and `while` control flow.
 - Quoting, empty arguments, environment expansion, command substitution, and
   basic globbing.
-- Structured `fs.read`, `code.search`, `fs.patch`, `fs.write`, `fs.delete`, `fs.mkdir`, output artifact reads, and
+- Structured `fs.read`, `code.search`, `fs.patch`, `fs.write`, `fs.delete`, `fs.mkdir`, `fs.move`, output artifact reads, and
   explicit transaction rollback.
 - Managed workspace boundaries and read/write/execute capabilities.
 - Terminal-native execution for external commands and external-only pipelines
@@ -227,6 +227,7 @@ Typed operations currently include:
 - `fs_write`
 - `fs_delete`
 - `fs_mkdir`
+- `fs_move`
 - `output_read`
 - `output_tail`
 - `cd`, `pwd`, `export`, `unset`
@@ -256,7 +257,8 @@ system administration.
 Native file writes use same-directory atomic replacement. Transactions
 automatically cover transaction-aware native writes such as `fs.patch` and
 creation/replacement through `fs.write`, and regular-file deletion through
-`fs.delete`, and single-level directory creation through `fs.mkdir`;
+`fs.delete`, single-level directory creation through `fs.mkdir`, and regular-file
+movement through `fs.move`;
 arbitrary side effects from external programs are not automatically rollbackable.
 
 ## Current limitations

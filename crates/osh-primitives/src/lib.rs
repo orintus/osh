@@ -1,6 +1,7 @@
 mod delete;
 mod fs;
 mod mkdir;
+mod r#move;
 mod output;
 mod patch;
 mod search;
@@ -30,6 +31,7 @@ impl PrimitiveRunner for NativePrimitiveRunner {
                 PrimitiveInvocation::FsWrite { .. } => write::execute(&context, &invocation),
                 PrimitiveInvocation::FsDelete { .. } => delete::execute(&context, &invocation),
                 PrimitiveInvocation::FsMkdir { .. } => mkdir::execute(&context, &invocation),
+                PrimitiveInvocation::FsMove { .. } => r#move::execute(&context, &invocation),
                 PrimitiveInvocation::OutputRead { .. } | PrimitiveInvocation::OutputTail { .. } => {
                     output::execute(&context, &invocation)
                 }

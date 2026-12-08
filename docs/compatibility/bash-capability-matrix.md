@@ -40,7 +40,7 @@ source 和 Fish-class 历史、补全、提示与多行编辑。
 | 算术和条件表达式 | 是 | 未开始 | 不支持 `$(( ))`、`test`、`[`、`[[` |
 | glob 与隐藏文件规则 | 是 | 部分 | 基础 glob、排序和无匹配字面量已测试；隐藏文件规则未完整验证 |
 | here-string | 是 | 未开始 | 不支持 `<<<` |
-| 结构化文件与代码操作 | 否 | 超过 | `fs_read`、`code_search`、`fs_patch`、`fs_write`、`fs_delete`、`fs_mkdir`、`output_read`、`output_tail` |
+| 结构化文件与代码操作 | 否 | 超过 | `fs_read`、`code_search`、`fs_patch`、`fs_write`、`fs_delete`、`fs_mkdir`、`fs_move`、`output_read`、`output_tail` |
 
 ## 组合
 
@@ -81,7 +81,7 @@ source 和 Fish-class 历史、补全、提示与多行编辑。
 | 输出截断与 artifact | 否 | 完成 | head/tail、截断统计、完整 artifact 和 `output_read`/`output_tail` |
 | ANSI/CR 净化 | 否 | 未开始 | 当前保留原始输出字节 |
 | 终端 profile | 交互 Shell | 部分 | 独立外部命令直接继承终端并流式输出；作业控制和完整 TUI 信号矩阵尚未完成 |
-| 原生文件事务 | 否 | 完成 | `tx.begin`/`tx.commit`/`tx.rollback` 自动覆盖 `fs.patch`、`fs.write`、`fs.delete` 和 `fs.mkdir` |
+| 原生文件事务 | 否 | 完成 | `tx.begin`/`tx.commit`/`tx.rollback` 自动覆盖 `fs.patch`、`fs.write`、`fs.delete`、`fs.mkdir` 和 `fs.move` |
 | 外部命令副作用事务 | 否 | 未开始 | 不声明或不回滚外部程序副作用 |
 | local/managed policy | Shell 原生权限 | 部分 | workspace 与 capability 边界已实现；审批和 OS 沙箱未实现 |
 | 会话生命周期 | 否 | 完成 | 每 session FIFO、跨 session bounded concurrency、close/cancel 清理 |

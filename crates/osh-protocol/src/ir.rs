@@ -214,6 +214,12 @@ pub enum PrimitiveInvocation {
     FsMkdir {
         path: PathBuf,
     },
+    FsMove {
+        source: PathBuf,
+        destination: PathBuf,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        overwrite: bool,
+    },
     OutputRead {
         artifact_id: String,
         #[serde(default)]

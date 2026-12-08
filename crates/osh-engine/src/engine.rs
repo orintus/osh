@@ -373,14 +373,28 @@ impl Engine {
             ));
         };
         let cwd = execution_cwd(session, request)?;
-        if let PrimitiveInvocation::FsPatch { path, .. }
-        | PrimitiveInvocation::FsWrite { path, .. }
-        | PrimitiveInvocation::FsDelete { path }
-        | PrimitiveInvocation::FsMkdir { path } = invocation
-        {
-            session
-                .snapshot_before_write(&resolve_under(&cwd, path))
-                .map_err(policy_failure)?;
+        match invocation {
+            PrimitiveInvocation::FsMove {
+                source,
+                destination,
+                ..
+            } => {
+                session
+                    .snapshot_before_write(&resolve_under(&cwd, source))
+                    .map_err(policy_failure)?;
+                session
+                    .snapshot_before_write(&resolve_under(&cwd, destination))
+                    .map_err(policy_failure)?;
+            }
+            PrimitiveInvocation::FsPatch { path, .. }
+            | PrimitiveInvocation::FsWrite { path, .. }
+            | PrimitiveInvocation::FsDelete { path }
+            | PrimitiveInvocation::FsMkdir { path } => {
+                session
+                    .snapshot_before_write(&resolve_under(&cwd, path))
+                    .map_err(policy_failure)?;
+            }
+            _ => {}
         }
         let context = PrimitiveContext {
             cwd: cwd.clone(),
@@ -663,7 +677,8 @@ fn validate_program_access(
                     PrimitiveInvocation::FsPatch { .. }
                     | PrimitiveInvocation::FsWrite { .. }
                     | PrimitiveInvocation::FsDelete { .. }
-                    | PrimitiveInvocation::FsMkdir { .. } => Capability::WriteWorkspace,
+                    | PrimitiveInvocation::FsMkdir { .. }
+                    | PrimitiveInvocation::FsMove { .. } => Capability::WriteWorkspace,
                 };
                 session.require(capability).map_err(policy_failure)?;
             }
