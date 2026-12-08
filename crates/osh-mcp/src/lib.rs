@@ -151,6 +151,14 @@ struct FsMoveInput {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct FsCopyInput {
+    source: PathBuf,
+    destination: PathBuf,
+    #[serde(default)]
+    overwrite: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct OutputReadInput {
     artifact_id: String,
     #[serde(default)]
@@ -314,6 +322,21 @@ impl OshMcpServer {
     async fn fs_move(&self, Parameters(input): Parameters<FsMoveInput>) -> ToolResponse {
         self.run_operation(StructuredOperation::Primitive(
             PrimitiveInvocation::FsMove {
+                source: input.source,
+                destination: input.destination,
+                overwrite: input.overwrite,
+            },
+        ))
+        .await
+    }
+
+    #[tool(
+        name = "osh_fs_copy",
+        description = "Copy one regular file within the workspace; existing destinations require overwrite=true"
+    )]
+    async fn fs_copy(&self, Parameters(input): Parameters<FsCopyInput>) -> ToolResponse {
+        self.run_operation(StructuredOperation::Primitive(
+            PrimitiveInvocation::FsCopy {
                 source: input.source,
                 destination: input.destination,
                 overwrite: input.overwrite,

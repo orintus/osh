@@ -16,9 +16,9 @@
 - Heredocs are literal; parameter expansion and `<<-` are not implemented yet.
 - The managed `ExecuteCommand` capability is not an OS sandbox.
 - Transactions automatically cover native `fs.patch`, `fs.write`, `fs.delete`,
-  `fs.mkdir` and `fs.move`; created files and empty directories are removed,
-  while deleted or moved files are restored during rollback. Arbitrary external
-  command side effects are not rolled back.
+  `fs.mkdir`, `fs.move` and `fs.copy`; created files and empty directories are
+  removed, while deleted or moved files are restored during rollback. Arbitrary
+  external command side effects are not rolled back.
 - MCP is stdio-only and excludes resources, prompts, sampling and Streamable HTTP.
 - Desktop UI and automatic updates are outside this Alpha.
 

@@ -45,6 +45,7 @@ done
         "osh_fs_delete",
         "osh_fs_mkdir",
         "osh_fs_move",
+        "osh_fs_copy",
         "osh_output_read",
         "osh_output_tail",
         "osh_execute",
@@ -106,6 +107,22 @@ done
     assert!(!directory.path().join("move-source.txt").exists());
     assert_eq!(
         fs::read_to_string(directory.path().join("move-target.txt")).expect("moved file"),
+        "move me\n"
+    );
+    assert_tool_ok(
+        call_tool(
+            &peer,
+            "osh_fs_copy",
+            json!({"source": "move-target.txt", "destination": "copy-target.txt"}),
+        )
+        .await,
+    );
+    assert_eq!(
+        fs::read_to_string(directory.path().join("move-target.txt")).expect("move source remains"),
+        "move me\n"
+    );
+    assert_eq!(
+        fs::read_to_string(directory.path().join("copy-target.txt")).expect("copied file"),
         "move me\n"
     );
     assert_tool_ok(
@@ -175,6 +192,15 @@ done
         )
         .await,
     );
+    fs::write(directory.path().join("copy-before.txt"), "copy source\n").expect("copy source");
+    assert_tool_ok(
+        call_tool(
+            &peer,
+            "osh_fs_copy",
+            json!({"source": "copy-before.txt", "destination": "copy-after.txt"}),
+        )
+        .await,
+    );
     assert_tool_ok(call_tool(&peer, "osh_tx_rollback", json!({})).await);
     assert_eq!(
         fs::read_to_string(directory.path().join("sample.txt")).expect("rolled file"),
@@ -187,6 +213,11 @@ done
         "before move\n"
     );
     assert!(!directory.path().join("move-after.txt").exists());
+    assert_eq!(
+        fs::read_to_string(directory.path().join("copy-before.txt")).expect("copy source remains"),
+        "copy source\n"
+    );
+    assert!(!directory.path().join("copy-after.txt").exists());
     assert_eq!(
         fs::read_to_string(directory.path().join("restored.txt")).expect("restored file"),
         "restore me\n"

@@ -88,6 +88,7 @@ the Execution IR:
   - `fs.delete`: guarded regular-file deletion with transaction snapshots.
   - `fs.mkdir`: single-level directory creation with transaction rollback.
   - `fs.move`: guarded regular-file movement with optional replacement.
+  - `fs.copy`: atomic regular-file copying with optional replacement.
   - `code.search`: `.gitignore`-aware structured codebase search.
   - `output.read` / `output.tail`: bounded reads from full output artifacts.
   - `tx.begin` / `tx.commit` / `tx.rollback`: scoped native-write snapshots and
@@ -190,6 +191,8 @@ Implemented:
   remain explicit future work.
 - `fs.move` for regular files inside the workspace; destination replacement is
   opt-in and directory movement remains future work.
+- `fs.copy` for regular files inside the workspace; destination replacement is
+  opt-in and directory copying remains future work.
 - Persistent `cd`, `pwd`, `export`, and `unset` builtins shared by POSIX text and
   structured requests.
 - Session-level `local`/`managed` policies with workspace paths and explicit
@@ -205,7 +208,7 @@ Implemented:
 - `osh doctor` with config, policy, PATH, temporary-directory, PTY, and
   dependency checks; detailed build information and local installation.
 - Explicit `tx.begin`/`tx.commit`/`tx.rollback`, with automatic snapshots for
-  native `fs.patch`, `fs.write`, `fs.delete`, `fs.mkdir` and `fs.move` operations, including removal
+  native `fs.patch`, `fs.write`, `fs.delete`, `fs.mkdir`, `fs.move` and `fs.copy` operations, including removal
   of files created inside a rolled-back transaction and restoration of deleted
   files.
 - Full oversized stdout/stderr artifacts with `output.read` and `output.tail`.

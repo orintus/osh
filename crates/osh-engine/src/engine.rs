@@ -386,6 +386,11 @@ impl Engine {
                     .snapshot_before_write(&resolve_under(&cwd, destination))
                     .map_err(policy_failure)?;
             }
+            PrimitiveInvocation::FsCopy { destination, .. } => {
+                session
+                    .snapshot_before_write(&resolve_under(&cwd, destination))
+                    .map_err(policy_failure)?;
+            }
             PrimitiveInvocation::FsPatch { path, .. }
             | PrimitiveInvocation::FsWrite { path, .. }
             | PrimitiveInvocation::FsDelete { path }
@@ -678,7 +683,8 @@ fn validate_program_access(
                     | PrimitiveInvocation::FsWrite { .. }
                     | PrimitiveInvocation::FsDelete { .. }
                     | PrimitiveInvocation::FsMkdir { .. }
-                    | PrimitiveInvocation::FsMove { .. } => Capability::WriteWorkspace,
+                    | PrimitiveInvocation::FsMove { .. }
+                    | PrimitiveInvocation::FsCopy { .. } => Capability::WriteWorkspace,
                 };
                 session.require(capability).map_err(policy_failure)?;
             }
