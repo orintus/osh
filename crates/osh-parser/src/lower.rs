@@ -111,6 +111,11 @@ fn lower_command(executable: String, arguments: Vec<String>) -> Result<StageComm
         "tx.commit" if arguments.is_empty() => {
             Ok(StageCommand::Builtin(SessionOperation::TxCommit))
         }
+        "tx.preview" if arguments.is_empty() => {
+            Ok(StageCommand::Builtin(SessionOperation::TxPreview {
+                max_bytes: None,
+            }))
+        }
         "tx.rollback" if arguments.is_empty() => {
             Ok(StageCommand::Builtin(SessionOperation::TxRollback))
         }
@@ -121,6 +126,10 @@ fn lower_command(executable: String, arguments: Vec<String>) -> Result<StageComm
         "tx.commit" => Err(ParseError::InvalidBuiltin {
             name: "tx.commit",
             usage: "tx.commit",
+        }),
+        "tx.preview" => Err(ParseError::InvalidBuiltin {
+            name: "tx.preview",
+            usage: "tx.preview",
         }),
         "tx.rollback" => Err(ParseError::InvalidBuiltin {
             name: "tx.rollback",

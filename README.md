@@ -235,7 +235,7 @@ Typed operations currently include:
 - `output_read`
 - `output_tail`
 - `cd`, `pwd`, `export`, `unset`
-- `tx.begin`, `tx.commit`, `tx.rollback`
+- `tx.begin`, `tx.preview`, `tx.commit`, `tx.rollback`
 
 ## Security model
 

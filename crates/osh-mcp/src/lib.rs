@@ -516,6 +516,17 @@ impl OshMcpServer {
     }
 
     #[tool(
+        name = "osh_tx_preview",
+        description = "Preview files and text diffs pending in the active native file transaction"
+    )]
+    async fn tx_preview(&self, Parameters(_): Parameters<EmptyInput>) -> ToolResponse {
+        self.run_operation(StructuredOperation::Session(SessionOperation::TxPreview {
+            max_bytes: None,
+        }))
+        .await
+    }
+
+    #[tool(
         name = "osh_tx_rollback",
         description = "Roll back the active native file transaction"
     )]

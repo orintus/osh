@@ -211,7 +211,7 @@ Implemented:
   sessions; machine interfaces remain captured.
 - `osh doctor` with config, policy, PATH, temporary-directory, PTY, and
   dependency checks; detailed build information and local installation.
-- Explicit `tx.begin`/`tx.commit`/`tx.rollback`, with automatic snapshots for
+- Explicit `tx.begin`/`tx.preview`/`tx.commit`/`tx.rollback`, with automatic snapshots for
   native `fs.patch`, `fs.write`, `fs.delete`, `fs.mkdir`, `fs.move` and `fs.copy` operations, including removal
   of files created inside a rolled-back transaction and restoration of deleted
   files.

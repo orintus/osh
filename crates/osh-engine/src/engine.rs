@@ -806,6 +806,15 @@ fn execute_builtin(
                 )
             })
             .map_err(|error| ExecutionFailure::new("transaction_error", error.to_string())),
+        SessionOperation::TxPreview { max_bytes } => {
+            let budget = max_bytes
+                .unwrap_or(request.output_limit_bytes)
+                .min(request.output_limit_bytes);
+            session
+                .preview_transaction(budget)
+                .map(|preview| (session.cwd().to_path_buf(), Some(preview)))
+                .map_err(|error| ExecutionFailure::new("transaction_error", error.to_string()))
+        }
         SessionOperation::TxRollback => session
             .rollback_transaction()
             .map(|count| {
@@ -837,6 +846,7 @@ fn execute_builtin(
                         .and_then(serde_json::Value::as_u64)
                         .unwrap_or(0)
                 )),
+                SessionOperation::TxPreview { .. } => transaction_preview_output(data.as_ref()),
                 SessionOperation::TxRollback => OutputCapture::message(format!(
                     "rolled back {} file(s)\n",
                     data.as_ref()
@@ -863,6 +873,64 @@ fn execute_builtin(
             }
         }
         Err(error) => failed_result(session, 1, error),
+    }
+}
+
+fn transaction_preview_output(data: Option<&serde_json::Value>) -> OutputCapture {
+    let Some(data) = data else {
+        return OutputCapture::message("transaction preview unavailable\n");
+    };
+    let files = data
+        .get("files")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let changed = data
+        .get("changed")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let entries = data
+        .get("entries")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut text = format!("transaction preview: {changed} changed of {files} tracked path(s)\n");
+    for entry in entries {
+        let change = entry
+            .get("change")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("changed");
+        let path = entry
+            .get("path")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("<unknown>");
+        text.push_str(&format!("{change} {path}\n"));
+        if let Some(diff) = entry.get("diff").and_then(serde_json::Value::as_str) {
+            text.push_str(diff);
+            if !diff.ends_with('\n') {
+                text.push('\n');
+            }
+        } else if let Some(reason) = entry
+            .get("diff_omitted")
+            .and_then(serde_json::Value::as_str)
+        {
+            text.push_str(&format!("  diff omitted: {reason}\n"));
+        }
+        if entry
+            .get("truncated")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            text.push_str("  diff truncated\n");
+        }
+    }
+    OutputCapture {
+        bytes: text.len() as u64,
+        text,
+        truncated: data
+            .get("truncated")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+        artifact: None,
     }
 }
 

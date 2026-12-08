@@ -794,6 +794,7 @@ dependencies = [
 name = "osh-engine"
 version = "0.3.0-alpha.1"
 dependencies = [
+ "diffy",
  "glob",
  "osh-parser",
  "osh-protocol",

@@ -11,6 +11,7 @@ description.workspace = true
 osh-protocol.workspace = true
 osh-parser.workspace = true
 serde_json.workspace = true
+diffy.workspace = true
 glob.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

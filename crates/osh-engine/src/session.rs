@@ -8,12 +8,15 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use diffy::create_patch;
+use serde_json::{Value, json};
 use thiserror::Error;
 
 use osh_protocol::{Capability, SecurityProfile, SessionId, SessionPolicy};
 
 static ROLLBACK_COUNTER: AtomicU64 = AtomicU64::new(0);
 static ARTIFACT_SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
+const MAX_PREVIEW_FILE_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
@@ -192,6 +195,52 @@ impl Session {
             .take()
             .ok_or(SessionError::TransactionNotActive)?;
         Ok(transaction.len())
+    }
+
+    pub fn preview_transaction(&self, max_bytes: usize) -> Result<Value, SessionError> {
+        let transaction = self
+            .transaction
+            .as_ref()
+            .ok_or(SessionError::TransactionNotActive)?;
+        let budget = max_bytes.max(1);
+        let mut used = 0;
+        let mut truncated = false;
+        let mut entries = Vec::new();
+        for (path, snapshot) in transaction {
+            let Some(mut entry) = preview_entry(self, path, snapshot)? else {
+                continue;
+            };
+            if let Some(diff) = entry.diff.take() {
+                if used >= budget {
+                    entry.diff_omitted = Some("output_budget");
+                    truncated = true;
+                } else {
+                    let (diff, diff_truncated) = truncate_utf8(&diff, budget - used);
+                    used += diff.len();
+                    if diff_truncated {
+                        entry.truncated = true;
+                        truncated = true;
+                    }
+                    entry.diff = Some(diff);
+                }
+            }
+            entries.push(json!({
+                "path": entry.path,
+                "change": entry.change,
+                "binary": entry.binary,
+                "mode_changed": entry.mode_changed,
+                "diff": entry.diff,
+                "diff_omitted": entry.diff_omitted,
+                "truncated": entry.truncated
+            }));
+        }
+        Ok(json!({
+            "transaction": "preview",
+            "files": transaction.len(),
+            "changed": entries.len(),
+            "truncated": truncated,
+            "entries": entries
+        }))
     }
 
     pub fn rollback_transaction(&mut self) -> Result<usize, SessionError> {
@@ -401,6 +450,186 @@ enum FileSnapshot {
         mode: u32,
     },
     Missing,
+}
+
+struct PreviewEntry {
+    path: String,
+    change: &'static str,
+    binary: bool,
+    mode_changed: bool,
+    diff: Option<String>,
+    diff_omitted: Option<&'static str>,
+    truncated: bool,
+}
+
+enum CurrentNode {
+    Missing,
+    Directory,
+    File { bytes: Vec<u8>, mode: u32 },
+    Other,
+}
+
+fn preview_entry(
+    session: &Session,
+    path: &Path,
+    snapshot: &FileSnapshot,
+) -> Result<Option<PreviewEntry>, SessionError> {
+    let current = current_node(path)?;
+    let root = session
+        .policy()
+        .workspace_root()
+        .unwrap_or_else(|| session.cwd());
+    let display_path = path
+        .strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned();
+    let mut entry = PreviewEntry {
+        path: display_path.clone(),
+        change: "",
+        binary: false,
+        mode_changed: mode_changed(snapshot, &current),
+        diff: None,
+        diff_omitted: None,
+        truncated: false,
+    };
+
+    match (snapshot, &current) {
+        (FileSnapshot::ExistingDirectory, CurrentNode::Directory)
+        | (FileSnapshot::Missing, CurrentNode::Missing) => return Ok(None),
+        (FileSnapshot::ExistingDirectory, CurrentNode::Missing) => {
+            entry.change = "directory_deleted";
+        }
+        (FileSnapshot::ExistingDirectory, _) => {
+            entry.change = "type_changed";
+        }
+        (FileSnapshot::Missing, CurrentNode::Directory) => {
+            entry.change = "directory_added";
+        }
+        (FileSnapshot::Missing, CurrentNode::File { bytes, .. }) => {
+            entry.change = "added";
+            apply_diff(&mut entry, &display_path, &[], bytes);
+        }
+        (FileSnapshot::Existing { bytes: old, .. }, CurrentNode::Missing) => {
+            entry.change = "deleted";
+            apply_diff(&mut entry, &display_path, old, &[]);
+        }
+        (FileSnapshot::Existing { .. }, CurrentNode::Directory) => {
+            entry.change = "type_changed";
+        }
+        (FileSnapshot::Existing { bytes: old, .. }, CurrentNode::File { bytes: new, .. }) => {
+            if old == new && !entry.mode_changed {
+                return Ok(None);
+            }
+            entry.change = if old == new {
+                "mode_changed"
+            } else {
+                "modified"
+            };
+            if old != new {
+                apply_diff(&mut entry, &display_path, old, new);
+            }
+        }
+        (_, CurrentNode::Other) => {
+            entry.change = "type_changed";
+        }
+    }
+    Ok(Some(entry))
+}
+
+fn current_node(path: &Path) -> Result<CurrentNode, SessionError> {
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(CurrentNode::Missing);
+        }
+        Err(error) => {
+            return Err(SessionError::TransactionIo(format!(
+                "failed to inspect `{}`: {error}",
+                path.display()
+            )));
+        }
+    };
+    if metadata.is_dir() {
+        return Ok(CurrentNode::Directory);
+    }
+    if !metadata.is_file() {
+        return Ok(CurrentNode::Other);
+    }
+    let bytes = fs::read(path).map_err(|error| {
+        SessionError::TransactionIo(format!("failed to read `{}`: {error}", path.display()))
+    })?;
+    Ok(CurrentNode::File {
+        bytes,
+        mode: metadata_mode(&metadata),
+    })
+}
+
+fn apply_diff(entry: &mut PreviewEntry, path: &str, old: &[u8], new: &[u8]) {
+    if old.len() > MAX_PREVIEW_FILE_BYTES || new.len() > MAX_PREVIEW_FILE_BYTES {
+        entry.diff_omitted = Some("file_too_large");
+        return;
+    }
+    let (Ok(old), Ok(new)) = (std::str::from_utf8(old), std::str::from_utf8(new)) else {
+        entry.binary = true;
+        entry.diff_omitted = Some("binary");
+        return;
+    };
+    if old.as_bytes().contains(&0) || new.as_bytes().contains(&0) {
+        entry.binary = true;
+        entry.diff_omitted = Some("binary");
+        return;
+    }
+    let rendered = create_patch(old, new)
+        .to_string()
+        .replacen("--- original\n", &format!("--- a/{path}\n"), 1)
+        .replacen("+++ modified\n", &format!("+++ b/{path}\n"), 1);
+    entry.diff = Some(rendered);
+}
+
+#[cfg(unix)]
+fn metadata_mode(metadata: &fs::Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode()
+}
+
+#[cfg(not(unix))]
+fn metadata_mode(_: &fs::Metadata) -> u32 {
+    0
+}
+
+#[cfg(unix)]
+fn mode_changed(snapshot: &FileSnapshot, current: &CurrentNode) -> bool {
+    matches!(
+        (snapshot, current),
+        (
+            FileSnapshot::Existing { mode, .. },
+            CurrentNode::File {
+                mode: current_mode,
+                ..
+            }
+        ) if mode != current_mode
+    )
+}
+
+#[cfg(not(unix))]
+fn mode_changed(_: &FileSnapshot, _: &CurrentNode) -> bool {
+    false
+}
+
+fn truncate_utf8(text: &str, max_bytes: usize) -> (String, bool) {
+    if text.len() <= max_bytes {
+        return (text.to_owned(), false);
+    }
+    let mut end = 0;
+    for (index, character) in text.char_indices() {
+        let next = index + character.len_utf8();
+        if next > max_bytes {
+            break;
+        }
+        end = next;
+    }
+    (text[..end].to_owned(), true)
 }
 
 fn restore_snapshot(path: &Path, snapshot: &FileSnapshot) -> Result<(), SessionError> {

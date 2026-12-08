@@ -58,6 +58,7 @@ done
         "osh_unset",
         "osh_tx_begin",
         "osh_tx_commit",
+        "osh_tx_preview",
         "osh_tx_rollback",
         "osh_cancel",
         "osh_process_list",
@@ -240,6 +241,21 @@ done
             json!({"source": "copy-before.txt", "destination": "copy-after.txt"}),
         )
         .await,
+    );
+    let preview = call_tool(&peer, "osh_tx_preview", json!({})).await;
+    assert_ne!(preview.is_error, Some(true), "{preview:#?}");
+    let preview_data = &preview.structured_content.as_ref().expect("preview")["data"];
+    let preview_entries = preview_data["entries"].as_array().expect("preview entries");
+    assert!(preview_entries.iter().any(|entry| {
+        entry["path"] == "sample.txt"
+            && entry["diff"]
+                .as_str()
+                .is_some_and(|diff| diff.contains("+rolled"))
+    }));
+    assert!(
+        preview_entries
+            .iter()
+            .any(|entry| entry["path"] == "transaction-dir" && entry["change"] == "directory_added")
     );
     assert_tool_ok(call_tool(&peer, "osh_tx_rollback", json!({})).await);
     assert_eq!(

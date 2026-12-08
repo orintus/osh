@@ -32,6 +32,7 @@ const BUILTINS: &[&str] = &[
     "set",
     "tx.begin",
     "tx.commit",
+    "tx.preview",
     "tx.rollback",
     "jobs",
     "fg",

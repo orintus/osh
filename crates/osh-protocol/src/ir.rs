@@ -155,6 +155,11 @@ pub enum SessionOperation {
     TxBegin,
     #[serde(rename = "tx.commit")]
     TxCommit,
+    #[serde(rename = "tx.preview")]
+    TxPreview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_bytes: Option<usize>,
+    },
     #[serde(rename = "tx.rollback")]
     TxRollback,
 }

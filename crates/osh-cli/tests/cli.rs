@@ -1107,6 +1107,10 @@ fn transaction_rolls_back_native_patch_automatically() {
                     }),
                 ),
                 (
+                    "preview",
+                    serde_json::json!({"mode": "posix", "source": "tx.preview"}),
+                ),
+                (
                     "rollback",
                     serde_json::json!({"mode": "posix", "source": "tx.rollback"}),
                 ),
@@ -1144,7 +1148,7 @@ fn transaction_rolls_back_native_patch_automatically() {
         .expect("wait for transaction server");
     assert!(output.status.success());
     let values = v2_responses(&output.stdout);
-    assert_eq!(values.len(), 7);
+    assert_eq!(values.len(), 8);
 
     assert_eq!(
         v2_response_by_id(&values, "begin")["result"]["data"]["transaction"],
@@ -1153,6 +1157,12 @@ fn transaction_rolls_back_native_patch_automatically() {
     assert_eq!(
         v2_response_by_id(&values, "begin")["result"]["stdout"]["text"],
         "transaction active\n"
+    );
+    assert!(
+        v2_response_by_id(&values, "preview")["result"]["stdout"]["text"]
+            .as_str()
+            .expect("preview output")
+            .contains("+after")
     );
     assert_eq!(
         v2_response_by_id(&values, "rollback")["result"]["data"]["transaction"],
