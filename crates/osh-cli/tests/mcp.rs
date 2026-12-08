@@ -160,6 +160,22 @@ done
         )
         .await,
     );
+    fs::write(directory.path().join("unified.txt"), "one\ntwo\nthree\n").expect("unified file");
+    assert_tool_ok(
+        call_tool(
+            &peer,
+            "osh_fs_patch",
+            json!({
+                "path": "unified.txt",
+                "unified_diff": "--- a/unified.txt\n+++ b/unified.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n"
+            }),
+        )
+        .await,
+    );
+    assert_eq!(
+        fs::read_to_string(directory.path().join("unified.txt")).expect("unified patched file"),
+        "one\nTWO\nthree\n"
+    );
     assert_tool_ok(call_tool(&peer, "osh_execute", json!({"source": "printf hello"})).await);
     assert_tool_ok(call_tool(&peer, "osh_session_info", json!({})).await);
     assert_tool_ok(call_tool(&peer, "osh_pwd", json!({})).await);

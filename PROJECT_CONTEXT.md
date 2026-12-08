@@ -83,7 +83,8 @@ the Execution IR:
 - Native structured values and machine-readable errors.
 - Core primitives:
   - `fs.read`: line-numbered, token-budgeted file reading with smart truncation.
-  - `fs.patch`: exact context patching with actionable mismatch diagnostics.
+  - `fs.patch`: exact replacement edits or single-file unified diff application
+    with actionable mismatch diagnostics.
   - `fs.write`: guarded new-file creation and atomic full-file replacement.
   - `fs.delete`: guarded regular-file deletion with transaction snapshots.
   - `fs.mkdir`: single-level directory creation with transaction rollback.
@@ -184,8 +185,9 @@ Implemented:
 - `PrimitiveRunner` keeps Engine independent from filesystem/search implementations.
 - `fs.read` with line ranges, output budgets, UTF-8 and binary-file checks.
 - `code.search` with regex, `.gitignore`, glob filtering and bounded context.
-- `fs.patch` with unique exact edits, optional SHA-256 validation, permission
-  preservation and same-directory atomic replacement.
+- `fs.patch` with unique exact edits or single-file unified diffs, optional
+  SHA-256 validation, permission preservation and same-directory atomic
+  replacement.
 - `fs.write` with create-only and optional SHA-256 guards, UTF-8/binary checks,
   permission preservation and same-directory atomic replacement.
 - `fs.delete` for regular files; directory deletion remains outside this slice.

@@ -57,8 +57,9 @@ and [ADR-0001](docs/adr/0001-dual-mode-execution-engine.md) for details.
   `if`, `for`, and `while` control flow.
 - Quoting, empty arguments, environment expansion, command substitution, and
   basic globbing.
-- Structured `fs.read`, `fs.stat`, `fs.list`, `code.search`, `fs.patch`, `fs.write`, `fs.delete`, `fs.mkdir`, `fs.move`, `fs.copy`, output artifact reads, and
-  explicit transaction rollback.
+- Structured `fs.read`, `fs.stat`, `fs.list`, `code.search`, `fs.patch` (exact
+  edits or a single-file unified diff), `fs.write`, `fs.delete`, `fs.mkdir`,
+  `fs.move`, `fs.copy`, output artifact reads, and explicit transaction rollback.
 - Managed workspace boundaries and read/write/execute capabilities.
 - Terminal-native execution for external commands and external-only pipelines
   in interactive sessions; Captured execution remains the default for machine

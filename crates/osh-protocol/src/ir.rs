@@ -198,7 +198,10 @@ pub enum PrimitiveInvocation {
         path: PathBuf,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expected_sha256: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         edits: Vec<PatchEdit>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unified_diff: Option<String>,
     },
     FsWrite {
         path: PathBuf,

@@ -12,6 +12,7 @@ osh-protocol.workspace = true
 globset.workspace = true
 ignore.workspace = true
 regex.workspace = true
+diffy.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true

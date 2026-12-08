@@ -40,7 +40,7 @@ source 和 Fish-class 历史、补全、提示与多行编辑。
 | 算术和条件表达式 | 是 | 未开始 | 不支持 `$(( ))`、`test`、`[`、`[[` |
 | glob 与隐藏文件规则 | 是 | 部分 | 基础 glob、排序和无匹配字面量已测试；隐藏文件规则未完整验证 |
 | here-string | 是 | 未开始 | 不支持 `<<<` |
-| 结构化文件与代码操作 | 否 | 超过 | `fs_read`、`fs_stat`、`fs_list`、`code_search`、`fs_patch`、`fs_write`、`fs_delete`、`fs_mkdir`、`fs_move`、`fs_copy`、`output_read`、`output_tail` |
+| 结构化文件与代码操作 | 否 | 超过 | `fs_read`、`fs_stat`、`fs_list`、`code_search`、`fs_patch`（精确替换或单文件 unified diff）、`fs_write`、`fs_delete`、`fs_mkdir`、`fs_move`、`fs_copy`、`output_read`、`output_tail` |
 
 ## 组合
 

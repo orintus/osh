@@ -6,6 +6,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use diffy::{
+    apply,
+    patch_set::{ParseOptions, PatchKind, PatchSet},
+};
 use osh_protocol::{
     OutputCapture, PrimitiveContext, PrimitiveError, PrimitiveInvocation, PrimitiveOutput,
 };
@@ -15,6 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::resolve_write_path;
 
 const MAX_PATCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_UNIFIED_DIFF_BYTES: usize = 2 * 1024 * 1024;
 
 pub fn execute(
     context: &PrimitiveContext,
@@ -24,6 +29,7 @@ pub fn execute(
         path,
         expected_sha256,
         edits,
+        unified_diff,
     } = invocation
     else {
         return Err(PrimitiveError::new(
@@ -31,10 +37,10 @@ pub fn execute(
             "fs.patch received a different primitive",
         ));
     };
-    if edits.is_empty() {
+    if edits.is_empty() == unified_diff.is_none() {
         return Err(PrimitiveError::new(
             "invalid_patch",
-            "fs.patch requires at least one edit",
+            "fs.patch requires exactly one of non-empty `edits` or `unified_diff`",
         ));
     }
     let path = resolve_write_path(context, path)?;
@@ -96,7 +102,57 @@ pub fn execute(
         )));
     }
 
-    let mut patched = original.clone();
+    let (patched, change_count, format) = if let Some(diff) = unified_diff {
+        apply_unified_diff(&original, diff)?
+    } else {
+        (apply_exact_edits(&original, edits)?, edits.len(), "edits")
+    };
+
+    let patched_hash = sha256(patched.as_bytes());
+    let changed = patched != original;
+    if changed {
+        atomic_replace(&path, patched.as_bytes(), Some(metadata.permissions()))?;
+    }
+    let summary = if changed {
+        let change_label = if format == "unified_diff" {
+            "unified diff hunks"
+        } else {
+            "edits"
+        };
+        format!(
+            "patched {} ({} {change_label}, sha256 {patched_hash})\n",
+            path.display(),
+            change_count
+        )
+    } else {
+        format!("unchanged {}\n", path.display())
+    };
+    let pipe_bytes = summary.as_bytes().to_vec();
+
+    Ok(PrimitiveOutput {
+        data: json!({
+            "path": path,
+            "changed": changed,
+            "format": format,
+            "edits": change_count,
+            "before_sha256": original_hash,
+            "after_sha256": patched_hash
+        }),
+        stdout: OutputCapture {
+            bytes: summary.len() as u64,
+            text: summary,
+            truncated: false,
+            artifact: None,
+        },
+        bytes: pipe_bytes,
+    })
+}
+
+fn apply_exact_edits(
+    original: &str,
+    edits: &[osh_protocol::PatchEdit],
+) -> Result<String, PrimitiveError> {
+    let mut patched = original.to_owned();
     for (index, edit) in edits.iter().enumerate() {
         if edit.old_text.is_empty() {
             return Err(PrimitiveError::new(
@@ -129,39 +185,63 @@ pub fn execute(
             .ok_or_else(|| PrimitiveError::new("patch_no_match", "patch target disappeared"))?;
         patched.replace_range(start..start + edit.old_text.len(), &edit.new_text);
     }
+    Ok(patched)
+}
 
-    let patched_hash = sha256(patched.as_bytes());
-    let changed = patched != original;
-    if changed {
-        atomic_replace(&path, patched.as_bytes(), Some(metadata.permissions()))?;
+fn apply_unified_diff(
+    original: &str,
+    diff: &str,
+) -> Result<(String, usize, &'static str), PrimitiveError> {
+    if diff.len() > MAX_UNIFIED_DIFF_BYTES {
+        return Err(PrimitiveError::new(
+            "patch_too_large",
+            format!(
+                "unified diff is {} bytes; fs.patch limits diffs to {} bytes",
+                diff.len(),
+                MAX_UNIFIED_DIFF_BYTES
+            ),
+        ));
     }
-    let summary = if changed {
-        format!(
-            "patched {} ({} edits, sha256 {patched_hash})\n",
-            path.display(),
-            edits.len()
+    let mut patches = PatchSet::parse(diff, ParseOptions::unidiff());
+    let file_patch = patches
+        .next()
+        .ok_or_else(|| {
+            PrimitiveError::new("patch_parse_error", "unified diff contains no file patch")
+        })?
+        .map_err(|error| {
+            PrimitiveError::new(
+                "patch_parse_error",
+                format!("failed to parse unified diff: {error}"),
+            )
+            .with_hint("provide a standard single-file unified diff with ---, +++ and @@ headers")
+        })?;
+    if patches.next().is_some() {
+        return Err(PrimitiveError::new(
+            "multi_file_patch",
+            "fs.patch accepts exactly one file per unified diff",
+        ));
+    }
+    if !file_patch.operation().is_modify() {
+        return Err(PrimitiveError::new(
+            "unsupported_patch",
+            "fs.patch only supports modification of the existing target file",
         )
-    } else {
-        format!("unchanged {}\n", path.display())
+        .with_hint("use fs.write, fs.delete or fs.move for create, delete or rename operations"));
+    }
+    let PatchKind::Text(patch) = file_patch.patch() else {
+        return Err(PrimitiveError::new(
+            "unsupported_patch",
+            "binary patches are not supported",
+        ));
     };
-    let pipe_bytes = summary.as_bytes().to_vec();
-
-    Ok(PrimitiveOutput {
-        data: json!({
-            "path": path,
-            "changed": changed,
-            "edits": edits.len(),
-            "before_sha256": original_hash,
-            "after_sha256": patched_hash
-        }),
-        stdout: OutputCapture {
-            bytes: summary.len() as u64,
-            text: summary,
-            truncated: false,
-            artifact: None,
-        },
-        bytes: pipe_bytes,
-    })
+    let patched = apply(original, patch).map_err(|error| {
+        PrimitiveError::new(
+            "patch_apply_failed",
+            format!("failed to apply unified diff: {error}"),
+        )
+        .with_hint("read the latest file content and regenerate the diff from its current lines")
+    })?;
+    Ok((patched, patch.hunks().len(), "unified_diff"))
 }
 
 pub(crate) fn atomic_replace(
@@ -269,6 +349,7 @@ mod tests {
                     old_text: "old value".to_owned(),
                     new_text: "new value".to_owned(),
                 }],
+                unified_diff: None,
             },
         )
         .expect("patch succeeds");
@@ -308,6 +389,7 @@ mod tests {
                     old_text: "same".to_owned(),
                     new_text: "changed".to_owned(),
                 }],
+                unified_diff: None,
             },
         )
         .expect_err("ambiguous edit should fail");
@@ -327,9 +409,101 @@ mod tests {
                     old_text: "same same\n".to_owned(),
                     new_text: "changed\n".to_owned(),
                 }],
+                unified_diff: None,
             },
         )
         .expect_err("hash mismatch should fail");
         assert_eq!(changed.code, "content_changed");
+    }
+
+    #[test]
+    fn applies_a_single_file_unified_diff() {
+        let directory = TempDirectory::new("patch-unified");
+        let path = directory.path().join("file.txt");
+        fs::write(&path, "one\ntwo\nthree\n").expect("write file");
+        let output = execute(
+            &PrimitiveContext {
+                cwd: directory.path().to_path_buf(),
+                workspace_root: None,
+                artifact_dir: std::env::temp_dir(),
+                output_limit_bytes: 1024,
+            },
+            &PrimitiveInvocation::FsPatch {
+                path: PathBuf::from("file.txt"),
+                expected_sha256: None,
+                edits: Vec::new(),
+                unified_diff: Some(
+                    "--- a/file.txt\n+++ b/file.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n"
+                        .to_owned(),
+                ),
+            },
+        )
+        .expect("unified diff succeeds");
+
+        assert_eq!(output.data["format"], "unified_diff");
+        assert_eq!(output.data["edits"], 1);
+        assert_eq!(
+            fs::read_to_string(&path).expect("read patched file"),
+            "one\nTWO\nthree\n"
+        );
+    }
+
+    #[test]
+    fn rejects_multi_file_and_non_matching_unified_diffs() {
+        let directory = TempDirectory::new("patch-unified-reject");
+        let path = directory.path().join("file.txt");
+        fs::write(&path, "one\ntwo\nthree\n").expect("write file");
+        let multi_file = execute(
+            &PrimitiveContext {
+                cwd: directory.path().to_path_buf(),
+                workspace_root: None,
+                artifact_dir: std::env::temp_dir(),
+                output_limit_bytes: 1024,
+            },
+            &PrimitiveInvocation::FsPatch {
+                path: PathBuf::from("file.txt"),
+                expected_sha256: None,
+                edits: Vec::new(),
+                unified_diff: Some(
+                    "\
+--- a/file.txt
++++ b/file.txt
+@@ -1,3 +1,3 @@
+ one
+-two
++TWO
+ three
+--- a/other.txt
++++ b/other.txt
+@@ -1 +1 @@
+-old
++new
+"
+                    .to_owned(),
+                ),
+            },
+        )
+        .expect_err("multi-file patch should fail");
+        assert_eq!(multi_file.code, "multi_file_patch");
+
+        let mismatch = execute(
+            &PrimitiveContext {
+                cwd: directory.path().to_path_buf(),
+                workspace_root: None,
+                artifact_dir: std::env::temp_dir(),
+                output_limit_bytes: 1024,
+            },
+            &PrimitiveInvocation::FsPatch {
+                path: PathBuf::from("file.txt"),
+                expected_sha256: None,
+                edits: Vec::new(),
+                unified_diff: Some(
+                    "--- a/file.txt\n+++ b/file.txt\n@@ -1,3 +1,3 @@\n one\n-wrong\n+TWO\n three\n"
+                        .to_owned(),
+                ),
+            },
+        )
+        .expect_err("mismatched patch should fail");
+        assert_eq!(mismatch.code, "patch_apply_failed");
     }
 }

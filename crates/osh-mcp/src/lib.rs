@@ -120,7 +120,9 @@ struct PatchEditInput {
 struct FsPatchInput {
     path: PathBuf,
     expected_sha256: Option<String>,
+    #[serde(default)]
     edits: Vec<PatchEditInput>,
+    unified_diff: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -272,7 +274,7 @@ impl OshMcpServer {
 
     #[tool(
         name = "osh_fs_patch",
-        description = "Apply atomic exact-context file edits"
+        description = "Apply atomic exact-context edits or one standard unified diff to a UTF-8 file"
     )]
     async fn fs_patch(&self, Parameters(input): Parameters<FsPatchInput>) -> ToolResponse {
         self.run_operation(StructuredOperation::Primitive(
@@ -287,6 +289,7 @@ impl OshMcpServer {
                         new_text: edit.new_text,
                     })
                     .collect(),
+                unified_diff: input.unified_diff,
             },
         ))
         .await
